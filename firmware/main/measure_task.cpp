@@ -16,42 +16,105 @@ static const char* TAG = "measure";
 using namespace core::max31856;
 
 // ------------------------------------------------------------------ thermocouples
+// One MAX31856 behind a mux: the chip keeps its state across channel switches, and a
+// conversion that does not finish where it started continues on the next channel. Rule:
+// a result is reported only for the channel its conversion was started on; a conversion
+// left unfinished is completed on the next channel and discarded.
+//
+// The usual case is an empty input (no thermocouple), which never gives /DRDY. The
+// open-circuit test drives a small current into the input; with nothing connected T+
+// rises above VDD, the MAX31856 flags OPEN/OVUV and suspends the conversion ("Conversions
+// are suspended while the OVUV fault is present and will resume when the fault is
+// removed"). When the mux then moves on, the suspended conversion resumes on the next
+// channel and reports the empty one's OPEN. So:
+//  - an empty channel is recognised by /FAULT with OPEN/OVUV, without waiting for /DRDY;
+//  - a conversion left suspended is finished on the next channel and its result discarded.
+//    Only /DRDY counts then: SR keeps the old OPEN until an open-circuit test passes.
+// Measured on the board: empty input -> OPEN after ~22 ms and no /DRDY; connected input ->
+// /DRDY after 184 ms (datasheet: 169..185 ms at 50 Hz, -25 ms with the internal CJ sensor
+// off, + up to 44 ms for the OCFAULT=01 test).
+constexpr uint32_t kTcTimeoutMs = 300;
+
+enum class Conv { Ready, Empty, Timeout };
+
+// The MAX31856 is not reset with the ESP32, so a conversion may be left over from before.
+static bool s_pending = true;  // a one-shot was started and its result never read
+static uint8_t s_type = 0xFF;  // thermocouple type the MAX31856 is configured for
+
+// 0xFF is what a missing chip (MISO high) reads, not a status.
+static bool open_or_ovuv(uint8_t* sr) {
+    return g_max.read_reg(kSR, sr, 1) == ESP_OK && *sr != 0xFF && (*sr & (kSR_OPEN | kSR_OVUV));
+}
+
+// Waits for /DRDY (PCF8574 P6). early_empty: give up as soon as /FAULT (P7) shows the input
+// is empty, instead of only at the timeout. Only for a conversion started on this channel:
+// it follows a finished one (OPEN cleared) or a restart with SR clear, so OPEN is this
+// input's. *sr gets the status register when Empty.
+static Conv wait_conversion(bool early_empty, uint8_t* sr) {
+    const uint32_t t0 = now_ms();
+    while (now_ms() - t0 < kTcTimeoutMs) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        uint8_t port = 0xFF;
+        if (g_pcf.read(&port) != ESP_OK) continue;
+        if (!(port & board::pcf::kDrdy)) return Conv::Ready;
+        if (early_empty && !(port & board::pcf::kFault) && open_or_ovuv(sr))
+            return Conv::Empty;
+    }
+    return open_or_ovuv(sr) ? Conv::Empty : Conv::Timeout;
+}
+
 static void measure_channel(int n, uint8_t type, float cj) {
-    static uint8_t s_type = 0xFF;
     bool ok = g_pcf.select_channel(n) == ESP_OK;
     vTaskDelay(pdMS_TO_TICKS(board::kMuxSettleMs) + 1);  // >= 2 ms input settling
-    if (ok && type != s_type) {
-        ok = g_max.configure(static_cast<TcType>(type)) == ESP_OK;
-        if (ok) s_type = type;
-    }
-    if (ok) ok = g_max.set_cold_junction(cj) == ESP_OK;
-    if (ok) ok = g_max.start_one_shot() == ESP_OK;
-    bool ready = false;
-    if (ok) {
-        // ~150-200 ms per conversion; /DRDY comes through the PCF8574 (P6, active low).
-        for (int i = 0; i < 60 && !ready; ++i) {
-            vTaskDelay(pdMS_TO_TICKS(5));
-            uint8_t port = 0xFF;
-            if (g_pcf.read(&port) == ESP_OK && !(port & board::pcf::kDrdy)) ready = true;
+    Conv conv = Conv::Timeout;
+    uint8_t sr = 0;
+    float tc = NAN, cjr = NAN;
+    if (ok && s_pending) {
+        conv = wait_conversion(false, &sr);
+        if (conv == Conv::Ready) {
+            ok = g_max.read_result(&tc, &cjr, &sr) == ESP_OK;  // discarded; releases /DRDY
+            s_pending = !ok;
+        } else if (conv == Conv::Timeout) {
+            // Neither a result nor an empty input: no conversion is running after all, or the
+            // chip does not answer. Start over (configure() also checks the chip is there).
+            s_pending = false;
+            s_type = 0xFF;
         }
     }
-    float tc = NAN, cjr = NAN;
-    uint8_t sr = 0;
-    if (ready) ok = g_max.read_result(&tc, &cjr, &sr) == ESP_OK;
-    if (sr) g_max.clear_fault();
+    if (ok && !s_pending) {
+        if (type != s_type) {
+            ok = g_max.configure(static_cast<TcType>(type)) == ESP_OK;
+            s_type = ok ? type : 0xFF;
+        }
+        if (ok) ok = g_max.set_cold_junction(cj) == ESP_OK;
+        if (ok) ok = g_max.start_one_shot() == ESP_OK;
+        if (ok) {
+            s_pending = true;
+            sr = 0;
+            conv = wait_conversion(true, &sr);
+            if (conv == Conv::Ready) {
+                ok = g_max.read_result(&tc, &cjr, &sr) == ESP_OK;
+                s_pending = !ok;
+            }
+        }
+    }
+    const bool ready = ok && conv == Conv::Ready;
 
     Guard g;
     ChannelLive& c = g_live.ch[n];
-    c.no_drdy = ok && !ready;
-    c.fault = ready && ok ? sr : 0;
+    c.no_drdy = ok && conv == Conv::Timeout;
+    c.fault = ok && conv != Conv::Timeout ? sr : 0;
     c.cj_c = std::isnan(cj) ? NAN : cjr;
-    g_live.tc_ok = ok && ready;
-    if (ok && ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE))) {
+    g_live.tc_ok = ok && conv != Conv::Timeout;
+    if (ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE))) {
         c.temp_c = tc;
         c.t_ms = now_ms();
         c.valid = true;
-    } else if (!ok) {
+    } else {
+        // No usable reading: do not keep showing the last one. (Control already trips
+        // on c.fault / c.no_drdy.)
         c.valid = false;
+        c.temp_c = NAN;
     }
 }
 
