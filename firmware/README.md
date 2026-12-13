@@ -398,8 +398,12 @@ Done:
   watchdog (3 s), INA226 missing → no heating.
 - **Hotplate main screen**: turn = setpoint for all heaters, push = start/stop,
   OFF/HEATING/READY/HOT state. See UI.md 3a.
-- **Wi-Fi access point + web page** (`hat-XXXX`, WPA2, password generated on first boot,
-  shown in the panel menu under Network and by the console `wifi` command).
+- **Wi-Fi + web page**: its own access point (`hat-XXXX`, WPA2, password generated on first
+  boot) or, with `set wifi.mode client`, a client of the home network (`wifi.home`,
+  `wifi.home_pass`). Either way the page is at `http://<wifi.hostname>.local/` (mDNS,
+  default `hat`); the IP and connection state are under Network in the panel menu and in
+  the console `wifi` command. Changes apply after a reboot; no automatic fallback to the
+  access point (switch Mode back on the panel). Clear a text setting with `set <key> ""`.
 - **Settings everywhere**: every setting is described once in `core/setting_table`
   (key, label, unit, range, rules) and edited from the panel menu (hold push on the
   hotplate, UI.md 5), the web page's Settings tab and the console (`settings`, `get`,

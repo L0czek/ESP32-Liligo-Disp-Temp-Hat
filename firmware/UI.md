@@ -59,8 +59,8 @@ Status bar (top 8 px, every screen except dialogs and STOP):
 14:02 178W 24.1V W !2
 ```
 
-total heater power (INA226; inverted when above 90 % of the budget) · supply voltage after the shunt · `W` Wi-Fi connected (blank if off,
-blinking if connecting) · `!n` number of unacknowledged alarms. Clock only when time is
+total heater power (INA226; inverted when above 90 % of the budget) · supply voltage after the shunt · `W` Wi-Fi linked: a phone on the
+access point, or an address from the home network (blank otherwise) · `!n` number of unacknowledged alarms. Clock only when time is
 known (NTP); otherwise uptime.
 
 ## Screens
@@ -160,19 +160,20 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
        151 °C                 plate = average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
 [██████████████░░░░]          progress towards the setpoint
-     push: stop
+     push:stop hold:menu
 ```
 
 - **Turn**: setpoint for every heater, 1 °C per detent, 10 °C when turned fast. It is
   stored 1.5 s after you stop turning (each channel clamped to its own max).
 - **Push** (or CONFIRM): start / stop heating. Nothing to confirm; push again stops.
 - **BACK**: per-heater list (Home); BACK there returns.
-- **Hold push**: the settings menu (5); Wi-Fi name and password are under Network.
+- **Hold push** (keep the knob pressed, 0.8 s): the settings menu (5); the footer says
+  so. Wi-Fi mode, address and passwords are under Network.
 - `HOT` warns that the plate is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
 
-Web page (`http://192.168.4.1/`): the same view, with a setpoint field, a big Start/Stop
+Web page (`http://hat.local/`, or the IP under Network): the same view, with a setpoint field, a big Start/Stop
 button and STOP; the per-heater table is folded under "Details".
 Console: `all set <C>`, `all auto`, `all stop`.
 
@@ -236,8 +237,13 @@ right (`Max temp   350C`).
   **Reset learned** (CON = yes).
 - **Safety**: Stale after, Runaway time, Runaway rise, Service max, Min switch,
   Man. window.
-- **Network**: Wi-Fi on/off, Password, Name and Clients (shown). Both settings apply
-  after a reboot, and the menu says so.
+- **Network**: Wi-Fi on/off; Mode (`ap`: its own access point, `client`: join the home
+  network); IP (shown: the address, or why there is none, e.g. "network not found",
+  "wrong password"); Hostname (the page is at `http://<hostname>.local/`, default `hat`);
+  Home network and Home passwd (client mode; empty password = open network);
+  AP password, AP name and AP clients (access point mode). Everything applies after a
+  reboot, and the menu says so. A client that cannot connect keeps retrying; there is no
+  automatic fallback: set Mode back to `ap` here and reboot.
 - **Display**: Contrast, Sleep after (0 = never), Rotate 180.
 - **Service mode**: asks first, as from Home (refused during STOP).
 
@@ -247,7 +253,8 @@ Editing, by kind:
   temperature (`755a03 25.1C`, `--` when not on the bus). Push / CONFIRM picks, BACK
   cancels.
 - Yes/no: Push flips it.
-- Wi-Fi password: a character picker: rotate picks a character, push appends it, BACK
+- Text (passwords, network name, hostname): shows the current value until the first
+  character is typed; then a character picker: rotate picks a character, push appends it, BACK
   deletes the last one (on an empty field it cancels), CONFIRM stores.
 
 **Refusals.** Ranges are raw (they keep a value meaningful, not a protection on). What a
