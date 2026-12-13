@@ -165,7 +165,7 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
        151 °C                 plate = average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
 [██████████████░░░░]          progress towards the setpoint
-     push:stop  CON:diag
+     push:stop  hold:menu
 ```
 
 - **Turn**: setpoint for every heater, 1 °C per detent, 10 °C when turned fast. It is
@@ -174,7 +174,7 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
 - **BACK**: per-heater list (Home); BACK there returns.
 - **Hold push** (keep the knob pressed, 0.8 s): the settings menu (5). Wi-Fi mode, address
   and passwords are under Network.
-- **CONFIRM**: Diagnostics (5a); the footer says so.
+- **CONFIRM**: Diagnostics (5a). The footer shows the hold, which is harder to guess.
 - `HOT` warns that the plate is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
