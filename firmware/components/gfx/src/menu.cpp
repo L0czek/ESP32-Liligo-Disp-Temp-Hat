@@ -235,6 +235,12 @@ void Menu::edit_event(Ev ev, int detents) {
                 }
             } else if (ev == Ev::Confirm) {
                 edit_ = Edit::None;
+                // Nothing typed: the editor was only showing the current value. Keep it;
+                // clearing a text setting is done from the web page or the console.
+                if (!len) {
+                    std::snprintf(msg_, sizeof msg_, "unchanged");
+                    break;
+                }
                 const char* t = text_;
                 store(h_.change([r, t](core::Env& e) { return core::set_text(r, e, t); }));
             } else if (ev == Ev::Back) {

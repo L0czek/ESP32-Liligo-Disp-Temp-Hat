@@ -254,7 +254,8 @@ Editing, by kind:
   cancels.
 - Yes/no: Push flips it.
 - Text (passwords, network name, hostname): shows the current value until the first
-  character is typed; then a character picker: rotate picks a character, push appends it, BACK
+  character is typed (CONFIRM before that keeps it: clear a value from the web page or
+  `set <key> ""`); then a character picker: rotate picks a character, push appends it, BACK
   deletes the last one (on an empty field it cancels), CONFIRM stores.
 
 **Refusals.** Ranges are raw (they keep a value meaningful, not a protection on). What a

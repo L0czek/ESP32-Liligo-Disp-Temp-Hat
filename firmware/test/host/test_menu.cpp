@@ -213,6 +213,21 @@ static void menu_service_refused_during_stop() {
     CHECK(!std::strcmp(m.message(), "resume from STOP first"));
 }
 
+// Opening a text setting shows its value; CONFIRM with nothing typed keeps it.
+static void menu_text_confirm_empty_keeps() {
+    FakeHost h;
+    std::strcpy(h.env.home_ssid, "My Net");
+    Menu m(h);
+    m.open();
+    ev(m, Ev::Rotate, 4);  // Network
+    ev(m, Ev::Push);
+    ev(m, Ev::Rotate, 4);  // Home network
+    ev(m, Ev::Push);
+    ev(m, Ev::Confirm);
+    CHECK(!std::strcmp(h.env.home_ssid, "My Net"));
+    CHECK(!std::strcmp(m.message(), "unchanged"));
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -221,6 +236,7 @@ int main() {
     menu_refusal_shown();
     menu_toggle_and_choice();
     menu_password_editor();
+    menu_text_confirm_empty_keeps();
     menu_actions_and_exit();
     menu_service_refused_during_stop();
     if (g_fail) {
