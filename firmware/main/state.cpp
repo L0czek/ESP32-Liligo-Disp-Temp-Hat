@@ -75,22 +75,17 @@ void settings_save() {
 // ------------------------------------------------------------------ alarms
 static core::AlarmList s_alarms;
 
-// Callers hold the lock. The per-channel flags and the count follow the list.
-static void alarms_changed() {
-    for (int n = 0; n < kN; ++n) g_live.ch[n].alarm_unacked = s_alarms.channel_unacked(n);
-    g_live.alarms_unacked = s_alarms.count();
-}
-
 void post_alarm(int channel, const char* title, const char* line1, const char* line2) {
     ESP_LOGW("ALARM", "%s | %s | %s", title, line1 ? line1 : "", line2 ? line2 : "");
     Guard g;
     s_alarms.post(channel, title, line1, line2);
-    alarms_changed();
 }
 
-bool next_alarm(Alarm* a) {
+bool oldest_alarm(Alarm* a) {
     Guard g;
-    return s_alarms.next_unshown(a);
+    const Alarm* o = s_alarms.oldest();
+    if (o) *a = *o;
+    return o != nullptr;
 }
 
 int alarm_list(Alarm* out, int max) {
@@ -100,17 +95,24 @@ int alarm_list(Alarm* out, int max) {
     return n;
 }
 
+int alarm_count() {
+    Guard g;
+    return s_alarms.count();
+}
+
+bool channel_alarm(int n) {
+    Guard g;
+    return s_alarms.channel_unacked(n);
+}
+
 bool ack_alarm(uint32_t id) {
     Guard g;
-    const bool ok = s_alarms.ack(id);
-    alarms_changed();
-    return ok;
+    return s_alarms.ack(id);
 }
 
 void ack_all_alarms() {
     Guard g;
     s_alarms.ack_all();
-    alarms_changed();
 }
 
 // ------------------------------------------------------------------ commands

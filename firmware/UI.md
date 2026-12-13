@@ -38,7 +38,7 @@ The input layer turns raw signals into events. Screens only ever see events.
 |---|---|
 | Rotate | Move cursor, or change the value being edited |
 | Push | Select / start editing / accept the edited value |
-| CONFIRM | On a screen: **settings**, like Push held. In a dialog: accept, "yes", acknowledge an alarm |
+| CONFIRM | On a screen: **settings**, like Push held. In a dialog: accept, "yes" |
 | BACK | Cancel the edit, go up one level, "no" in a dialog |
 | **BACK held 2 s** | **STOP: all heaters off, from any screen.** Never needs confirmation. |
 | Push held | **Settings, everywhere**: the menu opens at what you are looking at (5) |
@@ -56,11 +56,11 @@ inverted (highlighted) cell, `■` for heater on, `!` for a fault.
 Status bar (top 8 px, every screen except dialogs and STOP):
 
 ```
-14:02 178W 24.1V W !2
+14:02 178W 24.1V W   
 ```
 
 total heater power (INA226; inverted when above 90 % of the budget) · supply voltage after the shunt · `W` Wi-Fi linked: a phone on the
-access point, or an address from the home network (blank otherwise) · `!n` number of unacknowledged alarms. Clock only when time is
+access point, or an address from the home network (blank otherwise). Clock only when time is
 known (NTP); otherwise uptime.
 
 ## Screens
@@ -68,7 +68,7 @@ known (NTP); otherwise uptime.
 ### 1. Home: all channels
 
 ```
-14:02 178W 24.1V W !2
+14:02 178W 24.1V W   
 ─────────────────────
 ▌0  182■180▐ 4   ---  
  1   65+ 70  5    21  
@@ -87,7 +87,6 @@ still shown when room allows).
 - Push: open **Channel** screen for the highlighted channel.
 - BACK: back to **All heaters**, the main screen (one setpoint for the whole object).
 - CONFIRM or Push held: the menu at **Channels**, on the highlighted heater.
-- Tiles with a fault blink (1 Hz) until acknowledged.
 
 ### 2. Channel
 
@@ -124,16 +123,19 @@ Shown over any screen when a new alarm is raised (and at boot for latched alarms
 │ ALARM  TC2        │
 │ Thermocouple OPEN │
 │ Heater K3 is OFF  │
-│push:ack  BACK:hide│
+│any key: OK        │
 └───────────────────┘
 ```
 
-- Push or CONFIRM acknowledges: the alarm stops blinking. (A push within 0.6 s of the
-  popup appearing is ignored: it was meant for the screen underneath.) The heater stays off until the cause is
-  gone **and** the user switches the channel back on.
-- BACK hides the popup; the alarm stays unacknowledged (`!n` in the status bar) and can be
-  shown again from **Alarms** at the top of the settings menu (5).
-- Wakes the display from sleep. Several alarms: one popup per alarm, newest first.
+- **Any key** (push, CONFIRM, BACK) acknowledges it. A key within 0.6 s of the popup
+  appearing is ignored: it was meant for the screen underneath. Holding BACK is still STOP.
+  The heater stays off until the cause is gone **and** the user switches the channel back
+  on; the tile keeps showing the cause (`OPEN`) for as long as it lasts.
+- There is no "hide": the popup stays until acknowledged, here or on the web page / console
+  (the popup then closes by itself). The alarms are one list (`core::AlarmList`); the web
+  page lists them with Ack / Ack all, the console with `alarms` and `ack [id]`.
+- Wakes the display from sleep. Several alarms: one popup at a time, oldest first (at most
+  8 kept; past that the oldest drops out). The LED blinks fast while any is unacknowledged.
 - Power alarms: "OVERLOAD 512 W, K5 turned off" (budget exceeded, rule 7 of the power
   manager) and "Supply sagging 21.6 V" (supply current-limiting).
 - A welded-relay alarm ("K3 stuck ON: power with relay off") cannot be cleared by the
@@ -220,16 +222,9 @@ the heater list, that heater's page from a heater's screen. BACK at the level it
 closes it, back on the screen you came from. Screens are for running (setpoint, start /
 stop, mode); the menu is for what is set once.
 
-**Alarms.** While any alarm is unacknowledged, the first line of the top level is
-`Alarms (n)`: the same list as the web page's alarm banner and the console `alarms`,
-newest first (at most 8; the oldest drops out). Push on one shows its popup again (push or
-CONFIRM acknowledges, BACK hides); the last line, **Ack all**, acknowledges them all. The
-web page acknowledges one (Ack) or all, the console `ack [id]`.
-
 ```
 ▌SETTINGS            ▐    title row, inverted
-▌Alarms (2)         >▐    only while alarms are unacknowledged
- Channels           >     highlighted line inverted
+▌Channels           >▐    highlighted line inverted
  Sensors            >     7 lines visible, scroll bar on the right edge when longer
  Power              >
  Safety             >

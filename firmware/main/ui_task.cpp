@@ -79,8 +79,6 @@ struct AppMenuHost : gfx::MenuHost {
     }
     void reset_learned() override { app::reset_learned(); }
     bool calibrate_current(float a, char* msg, size_t n) override { return app::calibrate_current(a, msg, n); }
-    int alarms(core::AlarmEntry* out, int max) override { return alarm_list(out, max); }
-    void ack_all_alarms() override { app::ack_all_alarms(); }
     // The STOP screen owns CONFIRM, which the service dialog needs.
     bool can_enter_service(char* msg, size_t n) override {
         Guard g;
@@ -145,40 +143,22 @@ static bool plate_heating() {
 }
 
 static void handle(Ev ev, int detents) {
-    // Alarm popup on top of everything.
+    // Alarm popup on top of everything, until acknowledged here or on the web / console.
+    // Any key acknowledges, but not in its first 0.6 s: a key meant for the screen
+    // underneath (start, edit) must not acknowledge an alarm nobody has read yet.
+    // (BACK held for STOP never reaches here as a BACK.)
     if (s_alarm_shown) {
-        // Push acknowledges too, but not in the first 0.6 s: a push meant for the screen
-        // underneath (start, edit) must not acknowledge an alarm nobody has read yet.
-        const bool push_ack = ev == Ev::Push && now_ms() - s_alarm_since >= 600;
-        if (ev == Ev::Confirm || push_ack) {
+        const bool key = ev == Ev::Push || ev == Ev::Confirm || ev == Ev::Back;
+        if (key && now_ms() - s_alarm_since >= 600) {
             ack_alarm(s_alarm.id);
-            s_alarm_shown = false;
-        } else if (ev == Ev::Back) {
-            s_alarm_shown = false;
+            s_alarm_shown = false;  // the next one, if any, shows on the next tick
         }
         return;
     }
     // Settings menu on top of the screens (also over STOP: with every heater off it is the
     // safest time to change settings). BACK held 2 s is STOP before events get here.
     if (s_menu.active()) {
-        switch (s_menu.event(ev, detents)) {
-            case gfx::MenuExit::Service:
-                s_screen = Screen::ServiceEnter;
-                break;
-            case gfx::MenuExit::Alarm: {  // show that alarm's popup again, over the menu
-                Alarm a[core::AlarmList::kCap];
-                const int n = alarm_list(a, core::AlarmList::kCap);
-                for (int i = 0; i < n; ++i)
-                    if (a[i].id == s_menu.alarm_id()) {
-                        s_alarm = a[i];
-                        s_alarm_shown = true;
-                        s_alarm_since = now_ms() - 600;  // asked for: push acknowledges at once
-                    }
-                break;
-            }
-            default:
-                break;
-        }
+        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
         return;
     }
     bool stopped;
@@ -245,7 +225,7 @@ static void handle(Ev ev, int detents) {
             } else if (ev == Ev::Back) {
                 s_screen = Screen::Home;  // per-heater list
             } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
-                s_menu.open();  // settings (also Alarms, when some are unacknowledged)
+                s_menu.open();  // settings
             }
             break;
         case Screen::ServiceEnter:
@@ -321,7 +301,6 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
     s.wifi = wifi_linked();
     s.bus_v = g_live.bus_v;
     s.budget_w = g_cfg.power.budget_w();
-    s.alarms = g_live.alarms_unacked;
     s.uptime_s = now_ms() / 1000;
     s.blink = blink;
     for (int n = 0; n < kN; ++n) {
@@ -338,7 +317,6 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
         v.power_w = c.power_w;
         v.cj_c = c.cj_src == core::CjSource::Internal ? NAN : c.cj_c;  // panel: "CJ int"
         v.duty_pct = c.mode == Mode::Manual ? cc.manual_pct : static_cast<int>(c.duty_avg * 100 + 0.5f);
-        v.alarm_unacked = c.alarm_unacked;
         v.service_on = c.service_on;
     }
 }
@@ -490,11 +468,20 @@ static void task(void*) {
             s_sp_pending = false;
         }
 
-        // New alarm popup.
-        if (!s_alarm_shown && next_alarm(&s_alarm)) {
-            s_alarm_shown = true;
-            s_alarm_since = now_ms();
-            any = true;  // wake for alarms
+        // Alarm popup: the oldest unacknowledged alarm. Closes when it is acknowledged
+        // anywhere (web, console); the next one then takes its place.
+        {
+            Alarm a;
+            const bool have = oldest_alarm(&a);
+            if (have && (!s_alarm_shown || a.id != s_alarm.id)) {
+                s_alarm = a;
+                s_alarm_shown = true;
+                s_alarm_since = now_ms();
+                any = true;  // wake for alarms
+            } else if (!have && s_alarm_shown) {
+                s_alarm_shown = false;
+                any = true;
+            }
         }
 
         bool in_service;
@@ -529,7 +516,7 @@ static void task(void*) {
         bool dirty;
         {
             Guard g;
-            alarms = g_live.alarms_unacked;
+            alarms = alarm_count();
             dirty = g_live.learned_dirty;
         }
         gpio_set_level(static_cast<gpio_num_t>(board::kLedGpio),

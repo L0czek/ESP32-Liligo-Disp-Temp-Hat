@@ -19,13 +19,9 @@ uint32_t AlarmList::post(int channel, const char* title, const char* line1, cons
     return a.id;
 }
 
-bool AlarmList::next_unshown(AlarmEntry* out) {
-    for (int i = n_ - 1; i >= 0; --i)
-        if (!e_[i].shown) {
-            e_[i].shown = true;
-            *out = e_[i];
-            return true;
-        }
+bool AlarmList::has(uint32_t id) const {
+    for (int i = 0; i < n_; ++i)
+        if (e_[i].id == id) return true;
     return false;
 }
 

@@ -63,21 +63,9 @@ void Menu::open_channel(int ch) {
     ch_ = clamp(ch, 0, core::kN - 1);
 }
 
-int Menu::alarm_count() const {
-    core::AlarmEntry a[core::AlarmList::kCap];
-    return h_.alarms(a, core::AlarmList::kCap);
-}
-
 int Menu::lines(Line* out) const {
     int n = 0;
-    if (level_ == Level::Alarms) {
-        const int c = alarm_count();
-        for (int i = 0; i < c; ++i) out[n++] = {LineKind::Alarm, i};
-        out[n++] = {LineKind::AckAll, 0};
-        return n;
-    }
     if (level_ == Level::Top) {
-        if (alarm_count()) out[n++] = {LineKind::Alarms, 0};
         for (int g = 0; g < kGroupCount; ++g) out[n++] = {LineKind::Group, g};
         out[n++] = {LineKind::Service, 0};
         return n;
@@ -109,7 +97,6 @@ MenuExit Menu::event(Ev ev, int detents) {
     }
     Line l[kMaxLines];
     const int n = lines(l);
-    sel_ = clamp(sel_, 0, n - 1);  // the alarm lines come and go
     switch (ev) {
         case Ev::Rotate:
             sel_ = clamp(sel_ + detents, 0, n - 1);
@@ -126,11 +113,8 @@ MenuExit Menu::event(Ev ev, int detents) {
                 level_ = Level::Channels;
                 sel_ = ch_;
             } else {
-                // Back on the line it came from (after the Alarms line, if there is one).
-                sel_ = level_ == Level::Settings ? group_ : level_ == Level::Channels ? 0 : -1;
+                sel_ = level_ == Level::Settings ? group_ : 0;
                 level_ = Level::Top;
-                sel_ += alarm_count() ? 1 : 0;
-                if (sel_ < 0) sel_ = 0;
             }
             top_ = 0;
             break;
@@ -157,23 +141,6 @@ MenuExit Menu::activate(const Line& l) {
             level_ = Level::Settings;
             group_ = 0;
             ch_ = l.index;
-            sel_ = top_ = 0;
-            break;
-        case LineKind::Alarms:
-            level_ = Level::Alarms;
-            sel_ = top_ = 0;
-            break;
-        case LineKind::Alarm: {
-            core::AlarmEntry a[core::AlarmList::kCap];
-            if (l.index < h_.alarms(a, core::AlarmList::kCap)) {
-                alarm_id_ = a[l.index].id;
-                return MenuExit::Alarm;
-            }
-            break;
-        }
-        case LineKind::AckAll:
-            h_.ack_all_alarms();
-            level_ = Level::Top;
             sel_ = top_ = 0;
             break;
         case LineKind::Service:
@@ -324,8 +291,7 @@ void Menu::line_value(const Line& l, const core::Env& e, char* buf, size_t n) co
         std::snprintf(buf, n, "%s", c.enabled ? "fitted" : "-");
     } else if (l.kind == LineKind::Setting) {
         core::format(core::ref_at(l.index), e, buf, n);
-    } else if (l.kind == LineKind::Group || l.kind == LineKind::Calibrate || l.kind == LineKind::Reset ||
-               l.kind == LineKind::Alarms || l.kind == LineKind::Alarm) {
+    } else if (l.kind == LineKind::Group || l.kind == LineKind::Calibrate || l.kind == LineKind::Reset) {
         std::snprintf(buf, n, ">");
     }
 }
@@ -381,18 +347,10 @@ void Menu::draw(Framebuffer& fb, bool blink) {
         return;
     }
     Line l[kMaxLines];
-    int n = lines(l);
+    const int n = lines(l);
     char t[40];
-    if (sel_ >= n) sel_ = n - 1;  // an alarm acknowledged from the popup leaves the list
-    if (level_ == Level::Alarms && n == 1) {  // only "Ack all" left: nothing to show
-        level_ = Level::Top;
-        sel_ = top_ = 0;
-        n = lines(l);
-    }
     if (level_ == Level::Top)
         std::snprintf(t, sizeof t, "SETTINGS");
-    else if (level_ == Level::Alarms)
-        std::snprintf(t, sizeof t, "Alarms (push: show)");
     else if (level_ == Level::Channels)
         std::snprintf(t, sizeof t, "Channels");
     else if (group_ == 0)
@@ -402,8 +360,6 @@ void Menu::draw(Framebuffer& fb, bool blink) {
     title(fb, t);
     if (sel_ < top_) top_ = sel_;
     if (sel_ >= top_ + kRows) top_ = sel_ - kRows + 1;
-    core::AlarmEntry al[core::AlarmList::kCap];
-    if (level_ == Level::Alarms) h_.alarms(al, core::AlarmList::kCap);  // before read(): no nesting
     h_.read([&](const core::Env& e) {
         for (int i = top_; i < n && i < top_ + kRows; ++i) {
             const int y = kRowH * (1 + i - top_);
@@ -416,9 +372,6 @@ void Menu::draw(Framebuffer& fb, bool blink) {
                 case LineKind::Calibrate: std::snprintf(label, sizeof label, "Calibrate I"); break;
                 case LineKind::Reset: std::snprintf(label, sizeof label, "Reset learned"); break;
                 case LineKind::Service: std::snprintf(label, sizeof label, "Service mode"); break;
-                case LineKind::Alarms: std::snprintf(label, sizeof label, "Alarms (%d)", alarm_count()); break;
-                case LineKind::Alarm: std::snprintf(label, sizeof label, "%s", al[li.index].title); break;
-                case LineKind::AckAll: std::snprintf(label, sizeof label, "Ack all"); break;
             }
             line_value(li, e, value, sizeof value);
             const bool editing = i == sel_ && (edit_ == Edit::Number || edit_ == Edit::Calibrate);

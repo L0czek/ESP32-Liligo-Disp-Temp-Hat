@@ -47,7 +47,6 @@ struct ChannelLive {
     int queue_pos = 0;
     float power_w = 0;
     // alarm
-    bool alarm_unacked = false;
     // service mode
     bool service_on = false;      // switched on by hand
     uint32_t service_on_ms = 0;
@@ -75,7 +74,6 @@ struct Live {
     float cold_w[kN] = {}, hot_w[kN] = {};
     bool learned_dirty = false;
     bool learned_reset = false;  // request: power task forgets the learned powers
-    int alarms_unacked = 0;
 };
 
 // Worst problem with a channel's last measurement, or nullptr.
@@ -110,12 +108,14 @@ void settings_load();
 void settings_save();  // takes the lock itself
 
 // alarms (alarms.cpp): messages for the panel and the console log
-// Unacknowledged alarms (core::AlarmList): the panel popup and Alarms menu, the web page
-// and the console show the same list. g_live.alarms_unacked is its length.
+// Unacknowledged alarms (core::AlarmList, the only record): the panel shows the oldest as a
+// popup until acknowledged; the web page and the console list them. Each takes the lock.
 using Alarm = core::AlarmEntry;
 void post_alarm(int channel, const char* title, const char* line1, const char* line2);
-bool next_alarm(Alarm* a);         // UI: the oldest alarm whose popup has not been shown
+bool oldest_alarm(Alarm* a);          // the panel's popup
 int alarm_list(Alarm* out, int max);  // newest first
+int alarm_count();
+bool channel_alarm(int n);            // an unacknowledged alarm about channel n
 bool ack_alarm(uint32_t id);
 void ack_all_alarms();
 

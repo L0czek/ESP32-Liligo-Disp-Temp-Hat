@@ -57,7 +57,7 @@ static int cmd_status(int, char**) {
                     cc.enabled ? "y" : "-", "BEJKNRST"[cc.tc_type & 7],
                     c.valid ? c.temp_c : NAN, cj_text(c, cjb, sizeof cjb), cc.setpoint_c, cc.max_c, mode_name(c.mode),
                     n + 1, c.relay_on ? "ON " : "off", c.queue_pos, f ? f : "",
-                    c.alarm_unacked ? " [alarm]" : "");
+                    channel_alarm(n) ? " [alarm]" : "");
     }
     std::printf("cj: b = U7/U8, p = probe, i = MAX31856 internal; --- = no reading (NO CJ)\n");
     return 0;

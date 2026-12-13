@@ -212,7 +212,7 @@ static esp_err_t h_status(httpd_req_t* r) {
         o.num("budget_w", g_cfg.power.budget_w(), 0);
         o.add("\"stop\":%s,\"service\":%s,\"alarms\":%d,\"ina_ok\":%s,\"tc_ok\":%s,",
               g_live.stop ? "true" : "false", g_live.service ? "true" : "false",
-              g_live.alarms_unacked, g_live.ina_ok ? "true" : "false", g_live.tc_ok ? "true" : "false");
+              nal, g_live.ina_ok ? "true" : "false", g_live.tc_ok ? "true" : "false");
         o.num("cj_top", g_live.cj_top, 2);
         o.num("cj_bottom", g_live.cj_bottom, 2);
         o.add("\"uptime_s\":%u,\"ch\":[", static_cast<unsigned>(now_ms() / 1000));
@@ -231,14 +231,14 @@ static esp_err_t h_status(httpd_req_t* r) {
                                                                               : "internal");
             o.add("\"mode\":\"%s\",\"relay\":%s,\"queue\":%d,\"alarm\":%s,\"fault\":",
                   mode_str(c.mode), c.relay_on ? "true" : "false", c.queue_pos,
-                  c.alarm_unacked ? "true" : "false");
+                  channel_alarm(n) ? "true" : "false");
             if (f)
                 o.add("\"%s\"}", f);
             else
                 o.add("null}");
             if (n < kN - 1) o.add(",");
         }
-        o.add("],\"alarm_list\":[");  // newest first, the same list as the panel's
+        o.add("],\"alarm_list\":[");  // newest first; the panel shows the oldest as a popup
         for (int i = 0; i < nal; ++i) {
             o.add("%s{\"id\":%u,\"title\":", i ? "," : "", static_cast<unsigned>(al[i].id));
             o.str(al[i].title);

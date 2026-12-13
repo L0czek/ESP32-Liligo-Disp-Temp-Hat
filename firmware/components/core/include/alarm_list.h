@@ -1,6 +1,7 @@
-// Unacknowledged alarms, newest first: what the panel's popup, its Alarms menu, the web
-// page and the console all show. An alarm stays until acknowledged; hiding its popup only
-// marks it shown. Not thread-safe: the app holds the state lock around every call.
+// Unacknowledged alarms, newest first: the one record of them. The panel shows the oldest
+// as a popup until it is acknowledged (by any front end); the web page and the console list
+// them all. Counts and per-channel flags are read from here, never stored elsewhere.
+// Not thread-safe: the app holds the state lock around every call.
 #pragma once
 #include <cstdint>
 
@@ -12,7 +13,6 @@ struct AlarmEntry {
     char title[22] = "";
     char line1[22] = "";
     char line2[22] = "";
-    bool shown = false;  // its popup has been on screen
 };
 
 class AlarmList {
@@ -21,7 +21,8 @@ public:
     uint32_t post(int channel, const char* title, const char* line1, const char* line2);
     int count() const { return n_; }
     const AlarmEntry& at(int i) const { return e_[i]; }  // 0 = newest
-    bool next_unshown(AlarmEntry* out);                  // oldest not yet shown; marks it
+    const AlarmEntry* oldest() const { return n_ ? &e_[n_ - 1] : nullptr; }
+    bool has(uint32_t id) const;
     bool ack(uint32_t id);
     void ack_all() { n_ = 0; }
     bool channel_unacked(int ch) const;

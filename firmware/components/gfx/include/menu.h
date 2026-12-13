@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <functional>
 
-#include "alarm_list.h"
 #include "framebuffer.h"
 #include "input.h"
 #include "setting_table.h"
@@ -21,15 +20,10 @@ struct MenuHost {
     virtual bool calibrate_current(float meter_a, char* msg, size_t n) = 0;
     // Whether "Service mode" may be entered now; if not, the reason for the bottom line.
     virtual bool can_enter_service(char* msg, size_t n) = 0;
-    // Unacknowledged alarms, newest first (the app's alarm list).
-    virtual int alarms(core::AlarmEntry* out, int max) = 0;
-    virtual void ack_all_alarms() = 0;
     virtual ~MenuHost() = default;
 };
 
-// Alarm: an alarm was picked from the Alarms list; the app shows its popup (alarm_id())
-// over the menu, which stays open.
-enum class MenuExit { None, Closed, Service, Alarm };
+enum class MenuExit { None, Closed, Service };
 
 class Menu {
 public:
@@ -45,12 +39,11 @@ public:
     void draw(Framebuffer& fb, bool blink);
     // Refusal or note from the last action; cleared by the next event.
     const char* message() const { return msg_; }
-    uint32_t alarm_id() const { return alarm_id_; }
 
 private:
-    enum class Level : uint8_t { Top, Channels, Settings, Alarms };
+    enum class Level : uint8_t { Top, Channels, Settings };
     enum class Edit : uint8_t { None, Number, Choice, Text, Calibrate, ConfirmReset };
-    enum class LineKind : uint8_t { Group, Channel, Setting, Calibrate, Reset, Service, Alarms, Alarm, AckAll };
+    enum class LineKind : uint8_t { Group, Channel, Setting, Calibrate, Reset, Service };
     struct Line {
         LineKind kind;
         int index;  // group, channel, or ref index (core::ref_at)
@@ -80,8 +73,6 @@ private:
     char text_[64] = "";
     int pick_ = 0;
     char msg_[48] = "";
-    uint32_t alarm_id_ = 0;
-    int alarm_count() const;
 };
 
 }  // namespace gfx

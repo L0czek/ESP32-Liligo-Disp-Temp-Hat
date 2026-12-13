@@ -48,10 +48,6 @@ void draw_status_bar(Framebuffer& fb, const SystemView& s) {
     std::snprintf(buf, sizeof buf, "%4.1fV", s.bus_v);
     fb.text(11 * kCell, 0, buf);
     if (s.wifi) fb.text(17 * kCell, 0, "W");
-    if (s.alarms > 0 && s.blink) {
-        std::snprintf(buf, sizeof buf, "!%d", s.alarms > 9 ? 9 : s.alarms);
-        fb.text(19 * kCell, 0, buf);
-    }
     fb.hline(0, 9, Framebuffer::kW);
 }
 
@@ -87,7 +83,6 @@ void draw_home(Framebuffer& fb, const SystemView& s, const ChannelView ch[8], in
             text_right(fb, x + 10 * kCell + 1, y, buf);
         }
         if (n == selected) fb.invert(x - 1, y - 2, 62, 12);
-        if (c.alarm_unacked && s.blink) fb.rect(x - 1, y - 2, 62, 12);
     }
 }
 
@@ -287,7 +282,7 @@ void draw_dialog(Framebuffer& fb, const char* title, const char* line1, const ch
 }
 
 void draw_alarm(Framebuffer& fb, const char* title, const char* line1, const char* line2) {
-    draw_dialog(fb, title, line1, line2, "push:ack  BACK:hide");
+    draw_dialog(fb, title, line1, line2, "any key: OK");
 }
 
 }  // namespace gfx

@@ -21,7 +21,6 @@ struct ChannelView {
     float power_w = 0;           // this heater's present power
     float cj_c = 0;              // cold-junction temperature used (NaN = internal)
     int duty_pct = 0;
-    bool alarm_unacked = false;
     bool service_on = false;     // service mode: switched on by hand (may still be queued)
 };
 
@@ -30,7 +29,6 @@ struct SystemView {
     float amps = 0;
     float bus_v = 0;
     float budget_w = 440;
-    int alarms = 0;
     bool wifi = false;
     bool clock_valid = false;
     int hh = 0, mm = 0;

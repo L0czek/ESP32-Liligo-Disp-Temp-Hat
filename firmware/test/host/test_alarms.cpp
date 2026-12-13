@@ -18,16 +18,18 @@ using core::AlarmList;
 
 static void newest_first_and_popups_oldest_first() {
     AlarmList l;
+    CHECK(l.oldest() == nullptr);
     const uint32_t a = l.post(2, "ALARM  TC2", "Thermocouple OPEN", "Heater K3 is OFF");
     const uint32_t b = l.post(-1, "POWER", "OVERLOAD", "");
     CHECK(a && b && a != b);
     CHECK(l.count() == 2 && l.at(0).id == b && l.at(1).id == a);
     CHECK(!std::strcmp(l.at(1).line1, "Thermocouple OPEN"));
-    AlarmEntry e;
-    CHECK(l.next_unshown(&e) && e.id == a);  // popups in the order raised
-    CHECK(l.next_unshown(&e) && e.id == b);
-    CHECK(!l.next_unshown(&e));
-    CHECK(l.count() == 2);  // shown (hidden) alarms stay listed
+    // The panel shows one popup at a time, oldest first, until it is acknowledged.
+    CHECK(l.oldest() && l.oldest()->id == a);
+    CHECK(l.has(a) && l.has(b));
+    CHECK(l.ack(a));
+    CHECK(!l.has(a));  // acknowledged elsewhere: the popup showing it closes
+    CHECK(l.oldest() && l.oldest()->id == b);
 }
 
 static void ack_one_and_all() {
