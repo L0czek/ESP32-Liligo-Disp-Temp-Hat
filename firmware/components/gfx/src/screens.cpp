@@ -202,15 +202,18 @@ void draw_plate(Framebuffer& fb, const PlateView& p) {
     } else {
         fb.text(2, 1, st);
     }
-    // Power: the watts, and left of them a small bar of power over the budget.
+    // Power: a small bar of power over the budget at the right edge (fixed, so it does not
+    // move as the digits change), the watts right-aligned just left of it.
     std::snprintf(buf, sizeof buf, "%.0fW", p.power_w);
-    text_right(fb, Framebuffer::kW, 1, buf);
     const float pf = power_fraction(p);
-    if (!std::isnan(pf)) {
+    if (std::isnan(pf)) {
+        text_right(fb, Framebuffer::kW, 1, buf);
+    } else {
         constexpr int bw = 30;
-        const int bx = Framebuffer::kW - Framebuffer::text_width("888W") - 4 - bw;  // fixed: no jumping
+        const int bx = Framebuffer::kW - bw;
         fb.rect(bx, 2, bw, 5);
         fb.fill(bx + 1, 3, static_cast<int>((bw - 2) * pf + 0.5f), 3);
+        text_right(fb, bx - 3, 1, buf);
     }
     fb.hline(0, 10, Framebuffer::kW);
 
