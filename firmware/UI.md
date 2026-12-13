@@ -252,7 +252,10 @@ Editing, by kind:
 
 **Refusals.** Ranges are raw (they keep a value meaningful, not a protection on). What a
 heating channel measures cannot change under it: Fitted, Type and Cold junct. are refused
-while that channel heats, U7/U8 while any board-referenced channel heats. The reason
+while that channel heats, U7/U8 while any board-referenced channel heats (during STOP
+nothing heats, so nothing is refused; a channel unmarked as fitted stays off after
+resume). While U7/U8 are unassigned, moving a channel's probe onto or off a DS18B20 counts
+as a U7/U8 change. During STOP the menu's bottom line says so. The reason
 ("stop TC2 first") shows on the bottom line until the next input. BACK held 2 s is STOP
 in every menu and editor; alarm popups come on top of the menu.
 

@@ -337,6 +337,10 @@ static void render(bool blink) {
     }
     if (s_menu.active()) {
         s_menu.draw(s_fb, blink);
+        if (stopped) {  // STOP (BACK held, web, console) must show whatever is open
+            s_fb.fill(0, gfx::Framebuffer::kH - 9, gfx::Framebuffer::kW, 9);
+            s_fb.text(1, gfx::Framebuffer::kH - 8, "STOP: heaters off", gfx::font_small, false);
+        }
     } else if (stopped) {
         gfx::draw_stop(s_fb);
     } else if (s_screen == Screen::All) {

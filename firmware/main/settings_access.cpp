@@ -10,7 +10,10 @@ namespace app {
 
 static void fill_env(core::Env& e, core::SensorSeen* seen) {
     e.cfg = &g_cfg;
-    for (int n = 0; n < kN; ++n) e.heating[n] = g_live.ch[n].mode != Mode::Off || g_live.ch[n].service_on;
+    // During STOP every relay is forced off: nothing heats, and the panel offers the menu
+    // there precisely so settings can be changed (resume restarts the modes as they were).
+    for (int n = 0; n < kN; ++n)
+        e.heating[n] = !g_live.stop && (g_live.ch[n].mode != Mode::Off || g_live.ch[n].service_on);
     for (int i = 0; i < g_live.ow_count; ++i)
         seen[i] = {g_live.ow[i].rom, g_live.ow[i].ok ? g_live.ow[i].c : NAN};
     e.sensors = seen;
@@ -37,6 +40,12 @@ core::Result change_setting(const std::function<core::Result(core::Env&)>& f) {
         Guard g;
         fill_env(e, seen);
         r = f(e);
+        // A channel no longer fitted must not resume heating after STOP.
+        for (int n = 0; n < kN; ++n)
+            if (!g_cfg.ch[n].enabled && g_live.ch[n].mode != Mode::Off) {
+                g_live.ch[n].mode = Mode::Off;
+                g_live.ch[n].want = false;
+            }
     }
     if (!r.ok) return r;
     if (r.cfg_changed) settings_save();
