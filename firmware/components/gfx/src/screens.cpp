@@ -132,6 +132,9 @@ void draw_channel(Framebuffer& fb, const SystemView& s, const ChannelView& c, in
     if (c.queue_pos > 0) {
         std::snprintf(buf, sizeof buf, "waiting: #%d in queue", c.queue_pos);
         fb.text(0, 56, buf);
+    } else if (!editing) {
+        // The link to the rest of this heater's settings (type, max, cold junction).
+        text_center(fb, 56, "hold:settings");
     }
     if (std::isnan(c.cj_c))
         std::snprintf(buf, sizeof buf, "P %3.0fW  CJ int", c.power_w);

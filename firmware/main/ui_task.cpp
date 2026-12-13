@@ -192,7 +192,7 @@ static void handle(Ev ev, int detents) {
                 s_field = 0;
                 s_editing = false;
             } else if (ev == Ev::PushLong) {
-                s_screen = Screen::ServiceEnter;  // asks first: all heaters go OFF
+                s_menu.open_channels(s_sel);  // hold = settings everywhere; service is in the menu
             } else if (ev == Ev::Back) {
                 s_screen = Screen::All;
                 s_field = 0;
@@ -256,6 +256,8 @@ static void handle(Ev ev, int detents) {
                     s_field = ((s_field + detents) % fc + fc) % fc;
                 } else if (ev == Ev::Push) {
                     begin_edit();
+                } else if (ev == Ev::PushLong) {
+                    s_menu.open_channel(s_sel);  // this heater's settings: type, max, cold junction
                 } else if (ev == Ev::Back) {
                     s_screen = Screen::Home;
                 }

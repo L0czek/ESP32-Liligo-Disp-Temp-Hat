@@ -44,10 +44,23 @@ void row(Framebuffer& fb, int y, const char* label, const char* value) {
 
 void Menu::open() {
     active_ = true;
-    level_ = Level::Top;
+    level_ = root_ = Level::Top;
     edit_ = Edit::None;
     sel_ = top_ = 0;
     msg_[0] = 0;
+}
+
+void Menu::open_channels(int ch) {
+    open();
+    level_ = root_ = Level::Channels;
+    ch_ = sel_ = clamp(ch, 0, core::kN - 1);
+}
+
+void Menu::open_channel(int ch) {
+    open();
+    level_ = root_ = Level::Settings;
+    group_ = 0;
+    ch_ = clamp(ch, 0, core::kN - 1);
 }
 
 int Menu::lines(Line* out) const {
@@ -92,7 +105,7 @@ MenuExit Menu::event(Ev ev, int detents) {
         case Ev::Confirm:
             return activate(l[sel_]);
         case Ev::Back:
-            if (level_ == Level::Top) {
+            if (level_ == root_) {
                 active_ = false;
                 return MenuExit::Closed;
             }

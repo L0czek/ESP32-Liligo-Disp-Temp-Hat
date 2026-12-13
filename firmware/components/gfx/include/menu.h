@@ -28,7 +28,11 @@ enum class MenuExit { None, Closed, Service };
 class Menu {
 public:
     explicit Menu(MenuHost& h) : h_(h) {}
-    void open();  // top level
+    // Opens where the user is; BACK at the level it opened at closes it again, so the app
+    // is back on the screen it came from.
+    void open();                  // top level (hotplate, STOP)
+    void open_channels(int ch);   // Channels, ch highlighted (heater list)
+    void open_channel(int ch);    // that channel's settings (a heater's screen)
     bool active() const { return active_; }
     // Closed: BACK at the top level. Service: "Service mode" chosen (the app asks first).
     MenuExit event(Ev ev, int detents);
@@ -57,6 +61,7 @@ private:
     MenuHost& h_;
     bool active_ = false;
     Level level_ = Level::Top;
+    Level root_ = Level::Top;  // the level it was opened at
     int group_ = 0;  // Settings level: group index (0 = Channels, then ch_)
     int ch_ = 0;
     int sel_ = 0, top_ = 0;

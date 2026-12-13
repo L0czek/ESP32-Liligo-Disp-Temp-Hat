@@ -41,7 +41,7 @@ The input layer turns raw signals into events. Screens only ever see events.
 | CONFIRM | Accept, acknowledge an alarm, "yes" in a dialog |
 | BACK | Cancel the edit, go up one level, "no" in a dialog |
 | **BACK held 2 s** | **STOP: all heaters off, from any screen.** Never needs confirmation. |
-| Push held | From Home: open the main menu |
+| Push held | **Settings, everywhere**: the menu opens at what you are looking at (5) |
 
 STOP latches: heaters stay off until the user chooses **Resume** on the STOP screen
 (CONFIRM), which needs a second CONFIRM ("Resume heating? CON = yes"). The safety
@@ -86,7 +86,7 @@ still shown when room allows).
 - Rotate: move the highlight over the 8 tiles.
 - Push: open **Channel** screen for the highlighted channel.
 - CONFIRM or BACK: back to **All heaters**, the main screen (one setpoint for the whole object).
-- Push held: **Main menu**.
+- Push held: the menu at **Channels**, on the highlighted heater.
 - Tiles with a fault blink (1 Hz) until acknowledged.
 
 ### 2. Channel
@@ -112,7 +112,8 @@ line reads `waiting: 2nd in queue`.
   Setpoint changes take effect only on store, never while turning.
 - Mode change to `AUTO` or `MAN` asks "Heat TC0 (K1)? CON = yes".
 - BACK: Home.
-- Push held: **Channel settings** for this channel (same page as in the menu).
+- Push held: this heater's settings page (Fitted, Type, Max temp, Cold junct., …: the
+  same page as in the menu). The bottom line says `hold:settings`.
 
 ### 3. Alarm popup
 
@@ -147,8 +148,8 @@ Shown over any screen when a new alarm is raised (and at boot for latched alarms
 ```
 
 Full-screen, inverted border. Shown while STOP is latched. Only CONFIRM (twice) leaves it;
-navigating away is not possible, but Push held still opens the menu (read-only) so values
-can be inspected.
+navigating away is not possible, but Push held opens the menu, and every setting can be
+changed there (nothing heats during STOP).
 
 ### 3a. Hotplate (main screen)
 
@@ -179,9 +180,9 @@ Console: `all set <C>`, `all auto`, `all stop`.
 
 ### 4a. Service mode
 
-For testing heaters, relays and probes by hand. **Enter:** on Home, hold the encoder
-push (0.8 s) → dialog "SERVICE MODE … All go OFF" → CONFIRM. Also the last line of the
-settings menu (5).
+For testing heaters, relays and probes by hand. **Enter:** the last line of the settings
+menu (5) → dialog "SERVICE MODE … All go OFF" → CONFIRM. Only from there: a hold on a
+screen always means settings, never something that switches heaters off.
 
 ```
 ▌SERVICE▐  6.84A  24.1V
@@ -210,8 +211,12 @@ settings menu (5).
 
 Every setting the firmware has, built from the settings table (`core/setting_table.h`):
 the web page's Settings tab and the console (`settings`, `get`, `set`) show the same
-settings with the same names, ranges and rules. **Open:** hold push on the hotplate, or on
-the STOP screen (all heaters are off then: the safest time to change settings).
+settings with the same names, ranges and rules. **Open:** hold push, on any screen. It
+opens at what you are looking at: the top from the hotplate or the STOP screen (all heaters
+are off then: the safest time to change settings), Channels on the highlighted heater from
+the heater list, that heater's page from a heater's screen. BACK at the level it opened at
+closes it, back on the screen you came from. Screens are for running (setpoint, start /
+stop, mode); the menu is for what is set once.
 
 ```
 ▌SETTINGS            ▐    title row, inverted
@@ -245,7 +250,7 @@ right (`Max temp   350C`).
   reboot, and the menu says so. A client that cannot connect keeps retrying; there is no
   automatic fallback: set Mode back to `ap` here and reboot.
 - **Display**: Contrast, Sleep after (0 = never), Rotate 180.
-- **Service mode**: asks first, as from Home (refused during STOP).
+- **Service mode**: asks first (refused during STOP). The only way in.
 
 Editing, by kind:
 - Number: the number editor (6).

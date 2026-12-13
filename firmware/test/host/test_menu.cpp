@@ -228,6 +228,38 @@ static void menu_text_confirm_empty_keeps() {
     CHECK(!std::strcmp(m.message(), "unchanged"));
 }
 
+// Opened from the heater list: Channels, on that heater; BACK closes (back to the list).
+static void menu_open_at_channels() {
+    FakeHost h;
+    Menu m(h);
+    m.open_channels(5);
+    CHECK(m.active());
+    ev(m, Ev::Push);  // TC5's page
+    ev(m, Ev::Rotate, 3);  // Max temp
+    ev(m, Ev::Push);
+    ev(m, Ev::Rotate, 1);
+    ev(m, Ev::Push);
+    CHECK(h.cfg.ch[5].max_c == 351.0f);
+    CHECK(ev(m, Ev::Back) == MenuExit::None);  // up to Channels
+    CHECK(ev(m, Ev::Back) == MenuExit::Closed);
+}
+
+// Opened from a heater's screen: that heater's page; BACK closes (back to the heater).
+static void menu_open_at_channel() {
+    FakeHost h;
+    Menu m(h);
+    m.open_channel(2);
+    ev(m, Ev::Rotate, 3);  // Max temp of TC2
+    ev(m, Ev::Push);
+    ev(m, Ev::Rotate, -1);
+    ev(m, Ev::Push);
+    CHECK(h.cfg.ch[2].max_c == 349.0f);
+    CHECK(ev(m, Ev::Back) == MenuExit::Closed);
+    // Opening at the top again starts at the top.
+    m.open();
+    CHECK(ev(m, Ev::Back) == MenuExit::Closed);
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -237,6 +269,8 @@ int main() {
     menu_toggle_and_choice();
     menu_password_editor();
     menu_text_confirm_empty_keeps();
+    menu_open_at_channels();
+    menu_open_at_channel();
     menu_actions_and_exit();
     menu_service_refused_during_stop();
     if (g_fail) {
