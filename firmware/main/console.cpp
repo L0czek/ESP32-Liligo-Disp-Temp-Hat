@@ -1,12 +1,15 @@
-// Serial console (115200 baud through the T-U2T): bring-up and settings until the
-// panel menu exists. Type "help" for the list.
+// Serial console (115200 baud): status, bring-up tools and every setting through the
+// settings table ("settings", "get", "set"), the same table the panel menu and the web
+// page use. Type "help" for the list.
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 
 #include "app.h"
+#include "settings_access.h"
 #include "esp_console.h"
 #include "esp_log.h"
 
@@ -70,67 +73,96 @@ static int cmd_i2cscan(int, char**) {
 // ------------------------------------------------------------------ channels
 static int cmd_ch(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("ch <0-7> on|off|auto|man|stop|set <C>|max <C>|hyst <C>|pct <0-100>|type <B|E|J|K|N|R|S|T>\n"
-                    "         |cj board|internal|<index from 'ow'>\n"
-                    "  on/off = channel fitted (enabled) or not; auto/man/stop = heating mode\n"
-                    "  cj = cold-junction reference: board = U7/U8 along the row, internal =\n"
-                    "       MAX31856 sensor, index = that DS18B20 probe (J12). If it has no\n"
-                    "       reading the channel reports NO CJ and does not heat.\n");
+        std::printf("ch <0-7> auto|man|stop   heating mode (settings: 'settings ch<n>')\n");
         return 1;
     }
     const int n = std::atoi(argv[1]);
-    if (n < 0 || n >= kN) return 1;
+    if (n < 0 || n >= kN || !std::isdigit(static_cast<unsigned char>(argv[1][0]))) return 1;
     const char* what = argv[2];
-    const float v = argc > 3 ? std::strtof(argv[3], nullptr) : NAN;
-    bool save = true;
     if (!std::strcmp(what, "auto") || !std::strcmp(what, "man")) {
         if (!set_mode(n, what[0] == 'a' ? Mode::Auto : Mode::Manual)) {
-            std::printf("refused: channel disabled or STOP active\n");
+            std::printf("refused: channel not fitted, STOP or service mode\n");
             return 1;
         }
-        save = false;
     } else if (!std::strcmp(what, "stop")) {
         set_mode(n, Mode::Off);
-        save = false;
     } else {
-        Guard g;
-        ChannelCfg& c = g_cfg.ch[n];
-        if (!std::strcmp(what, "on"))
-            c.enabled = true;
-        else if (!std::strcmp(what, "off")) {
-            c.enabled = false;
-            g_live.ch[n].mode = Mode::Off;
-        } else if (!std::strcmp(what, "set") && !std::isnan(v))
-            c.setpoint_c = std::fmin(v, c.max_c);
-        else if (!std::strcmp(what, "max") && !std::isnan(v))
-            c.max_c = v;
-        else if (!std::strcmp(what, "hyst") && !std::isnan(v))
-            c.hyst_c = v;
-        else if (!std::strcmp(what, "pct") && !std::isnan(v))
-            c.manual_pct = static_cast<uint8_t>(std::fmax(0, std::fmin(100, v)));
-        else if (!std::strcmp(what, "type") && argc > 3) {
-            const char* p = std::strchr("BEJKNRST", argv[3][0]);
-            if (!p || !argv[3][0]) return 1;
-            c.tc_type = static_cast<uint8_t>(p - "BEJKNRST");
-        } else if (!std::strcmp(what, "cj") && argc > 3) {
-            if (!std::strcmp(argv[3], "board")) {
-                c.cj_ref = core::kCjBoard;
-            } else if (!std::strcmp(argv[3], "internal")) {
-                c.cj_ref = core::kCjInternal;
-            } else {
-                const int i = std::atoi(argv[3]);
-                if (i < 0 || i >= g_live.ow_count || !std::isdigit(argv[3][0])) return 1;
-                const uint64_t rom = g_live.ow[i].rom;
-                if (rom == g_cfg.cj_top_rom || rom == g_cfg.cj_bottom_rom) {
-                    std::printf("that is U7/U8; use 'cj board' for the on-board sensors\n");
-                    return 1;
-                }
-                c.cj_ref = rom;
-            }
-        } else
-            return 1;
+        return 1;
     }
-    if (save) settings_save();
+    return 0;
+}
+
+// ------------------------------------------------------------------ settings
+static void print_setting(core::Ref r, const core::Env& e, bool detail) {
+    char key[32], val[72], grp[24];
+    core::key_of(r, key, sizeof key);
+    core::format(r, e, val, sizeof val);
+    core::group_of(r, grp, sizeof grp);
+    const core::Info in = core::info(r);
+    std::printf("%-18s = %-10s %s%s%s\n", key, val, in.label,
+                in.kind == core::Kind::Info ? " (read-only)" : "", in.reboot ? " (after reboot)" : "");
+    if (!detail) return;
+    std::printf("  group %s\n", grp);
+    if (in.kind == core::Kind::Number)
+        std::printf("  range %g..%g %s, step %g\n", in.min, in.max, in.unit, in.step);
+    if (in.kind == core::Kind::Text) std::printf("  %g to %g characters\n", in.min, in.max);
+    if (in.kind == core::Kind::Choice || in.kind == core::Kind::Toggle) {
+        std::printf("  choices:");
+        char c[40];
+        for (int i = 0; i < core::choice_count(r, e); ++i) {
+            core::choice_text(r, e, i, c, sizeof c);
+            std::printf(" [%s]", c);
+        }
+        std::printf("\n");
+    }
+}
+
+static int cmd_settings(int argc, char** argv) {
+    const char* prefix = argc > 1 ? argv[1] : "";
+    const size_t pl = std::strlen(prefix);
+    int shown = 0;
+    read_settings([&](const core::Env& e) {
+        for (int i = 0; i < core::ref_count(); ++i) {
+            const core::Ref r = core::ref_at(i);
+            char key[32], grp[24];
+            core::key_of(r, key, sizeof key);
+            core::group_of(r, grp, sizeof grp);
+            if (pl && strncasecmp(key, prefix, pl) && strncasecmp(grp, prefix, pl)) continue;
+            print_setting(r, e, false);
+            ++shown;
+        }
+    });
+    if (!shown) std::printf("no setting matches '%s'\n", prefix);
+    return shown ? 0 : 1;
+}
+
+static int cmd_get(int argc, char** argv) {
+    core::Ref r;
+    if (argc < 2 || !core::find(argv[1], &r)) {
+        std::printf("get <key>   (list them with 'settings')\n");
+        return 1;
+    }
+    read_settings([&](const core::Env& e) { print_setting(r, e, true); });
+    return 0;
+}
+
+static int cmd_set(int argc, char** argv) {
+    core::Ref r;
+    if (argc < 3 || !core::find(argv[1], &r)) {
+        std::printf("set <key> <value>   (list them with 'settings', details with 'get <key>')\n");
+        return 1;
+    }
+    char val[96] = "";
+    for (int i = 2; i < argc; ++i) {  // a value with spaces arrives as several arguments
+        if (i > 2) std::strncat(val, " ", sizeof val - std::strlen(val) - 1);
+        std::strncat(val, argv[i], sizeof val - std::strlen(val) - 1);
+    }
+    const core::Result res = change_setting([&](core::Env& e) { return core::set_text(r, e, val); });
+    if (!res.ok) {
+        std::printf("refused: %s\n", res.msg);
+        return 1;
+    }
+    std::printf(res.reboot ? "ok (after reboot)\n" : "ok\n");
     return 0;
 }
 
@@ -148,22 +180,10 @@ static int cmd_all(int argc, char** argv) {
     return 0;
 }
 
-static int cmd_wifi(int argc, char** argv) {
-    if (argc >= 2 && !std::strcmp(argv[1], "on")) {
-        wifi_set_on(true);
-        std::printf("Wi-Fi on after reboot\n");
-    } else if (argc >= 2 && !std::strcmp(argv[1], "off")) {
-        wifi_set_on(false);
-        std::printf("Wi-Fi off after reboot\n");
-    } else if (argc >= 3 && !std::strcmp(argv[1], "pass")) {
-        if (!wifi_set_pass(argv[2])) {
-            std::printf("password must be 8..63 characters\n");
-            return 1;
-        }
-        std::printf("new password after reboot\n");
-    }
+static int cmd_wifi(int, char**) {
     std::printf("Wi-Fi %s  SSID %s  password %s  clients %d  -> http://192.168.4.1/\n",
                 wifi_on() ? "on" : "off", wifi_ssid(), wifi_pass(), wifi_clients());
+    std::printf("change with 'set wifi.on' / 'set wifi.pass' (after reboot)\n");
     return 0;
 }
 
@@ -201,7 +221,9 @@ static int cmd_ow(int, char**) {
         const char* role = s.rom == g_cfg.cj_top_rom      ? " (CJ top, U7)"
                            : s.rom == g_cfg.cj_bottom_rom ? " (CJ bottom, U8)"
                                                           : "";
-        std::printf("%d  %016llx  %7.3f C%s", i, static_cast<unsigned long long>(s.rom), s.c, role);
+        char id[12];
+        core::sensor_id(s.rom, id, sizeof id);
+        std::printf("%d  %s  %016llx  %7.3f C%s", i, id, static_cast<unsigned long long>(s.rom), s.c, role);
         bool first = true;
         for (int n = 0; n < kN; ++n) {
             if (g_cfg.ch[n].cj_ref != s.rom) continue;
@@ -214,65 +236,29 @@ static int cmd_ow(int, char**) {
     return 0;
 }
 
-static int cmd_cj(int argc, char** argv) {
-    if (argc < 3) {
-        std::printf("cj top|bottom <index from 'ow'>   cj clear\n"
-                    "  U7/U8 are under the hat, next to J2/J9: warm one and watch 'ow' to tell them apart\n");
-        if (argc == 2 && !std::strcmp(argv[1], "clear")) {
-            Guard g;
-            g_cfg.cj_top_rom = g_cfg.cj_bottom_rom = 0;
-            settings_save();
-        }
-        return 1;
-    }
-    const int i = std::atoi(argv[2]);
-    {
-        Guard g;
-        if (i < 0 || i >= g_live.ow_count) return 1;
-        for (int n = 0; n < kN; ++n) {
-            if (g_cfg.ch[n].cj_ref != g_live.ow[i].rom) continue;
-            std::printf("that sensor is channel %d's cold-junction probe ('ch %d cj ...')\n", n, n);
-            return 1;
-        }
-        if (!std::strcmp(argv[1], "top"))
-            g_cfg.cj_top_rom = g_live.ow[i].rom;
-        else if (!std::strcmp(argv[1], "bottom"))
-            g_cfg.cj_bottom_rom = g_live.ow[i].rom;
-        else
-            return 1;
-    }
-    settings_save();
-    return 0;
-}
-
 static int cmd_power(int argc, char** argv) {
-    if (argc >= 3) {
-        const float v = std::strtof(argv[2], nullptr);
-        {
-            Guard g;
-            core::PowerConfig& p = g_cfg.power;
-            if (!std::strcmp(argv[1], "supply")) p.supply_w = v;
-            else if (!std::strcmp(argv[1], "fraction")) p.usable_fraction = v;
-            else if (!std::strcmp(argv[1], "reserve")) p.reserve_w = v;
-            else if (!std::strcmp(argv[1], "heater")) p.nominal_hot_w = v;
-            else if (!std::strcmp(argv[1], "surge")) p.surge_factor = v;
-            else if (!std::strcmp(argv[1], "interval")) p.start_interval_ms = static_cast<uint32_t>(v * 1000);
-            else if (!std::strcmp(argv[1], "gain")) g_cfg.ina_gain = v;
-            else return 1;
-        }
-        settings_save();
+    if (argc >= 2 && !std::strcmp(argv[1], "reset")) {
+        reset_learned();
+        std::printf("learned heater powers cleared\n");
+    } else if (argc >= 3 && !std::strcmp(argv[1], "calibrate")) {
+        char msg[48];
+        const bool ok = calibrate_current(std::strtof(argv[2], nullptr), msg, sizeof msg);
+        std::printf("%s%s\n", ok ? "" : "refused: ", msg);
+        if (!ok) return 1;
+    } else if (argc >= 2) {
+        std::printf("power | power reset | power calibrate <meter A>   (settings: 'settings power')\n");
+        return 1;
     }
     Guard g;
     const core::PowerConfig& p = g_cfg.power;
     std::printf("supply %.0f W x %.2f - reserve %.0f W = budget %.0f W\n", p.supply_w,
                 p.usable_fraction, p.reserve_w, p.budget_w());
-    std::printf("heater rating %.0f W, surge x%.1f, start interval %.1f s, INA gain %.4f\n",
+    std::printf("heater rating %.0f W, surge x%.1f, start interval %.1f s, current gain %.4f\n",
                 p.nominal_hot_w, p.surge_factor, p.start_interval_ms / 1000.0, g_cfg.ina_gain);
     for (int k = 0; k < kN; ++k)
         std::printf("K%d  cold %5.1f W  hot %5.1f W  %s%s\n", k + 1, g_live.cold_w[k], g_live.hot_w[k],
                     g_live.ch[k].relay_on ? "ON" : "off",
                     g_live.ch[k].queue_pos ? "  waiting" : "");
-    std::printf("set: power supply|fraction|reserve|heater|surge|interval|gain <value>\n");
     return 0;
 }
 
@@ -304,16 +290,18 @@ void start_console() {
     }
     esp_console_register_help_command();
     reg("status", "Channels, power, faults", cmd_status);
-    reg("i2cscan", "Scan the I2C bus", cmd_i2cscan);
-    reg("ch", "Channel settings: ch <n> on|off|auto|man|stop|set|max|hyst|pct|type", cmd_ch);
+    reg("settings", "List settings: settings [group or key prefix, e.g. ch2, power, wifi]", cmd_settings);
+    reg("get", "One setting with its range or choices: get <key>", cmd_get);
+    reg("set", "Change a setting: set <key> <value>", cmd_set);
+    reg("ch", "Heating mode of one channel: ch <n> auto|man|stop", cmd_ch);
     reg("all", "All heaters: all set <C> | all auto | all stop", cmd_all);
-    reg("wifi", "Access point: wifi | wifi on|off | wifi pass <new>", cmd_wifi);
+    reg("wifi", "Access point name, password, clients", cmd_wifi);
+    reg("i2cscan", "Scan the I2C bus", cmd_i2cscan);
     reg("relay", "Relay click test: relay <1-8> pulse [ms]", cmd_relay);
     reg("stop", "All heaters off (latched)", cmd_stop);
     reg("resume", "Release STOP", cmd_resume);
-    reg("ow", "List 1-Wire DS18B20 sensors", cmd_ow);
-    reg("cj", "Assign cold-junction sensors: cj top|bottom <index>", cmd_cj);
-    reg("power", "Power budget and learned heater powers; power <key> <value>", cmd_power);
+    reg("ow", "List 1-Wire DS18B20 sensors (id for 'set cj.top' / 'set chN.cj')", cmd_ow);
+    reg("power", "Power budget and learned powers; power reset | power calibrate <meter A>", cmd_power);
     reg("ack", "Acknowledge all alarms", cmd_ack);
     esp_console_start_repl(repl);
 }
