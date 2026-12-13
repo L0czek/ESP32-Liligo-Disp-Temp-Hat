@@ -1,5 +1,5 @@
 idf_component_register(SRCS "main.cpp" "state.cpp" "power_task.cpp" "measure_task.cpp"
-                            "ui_task.cpp" "console.cpp" "web.cpp"
+                            "ui_task.cpp" "console.cpp" "web.cpp" "settings_access.cpp"
                        INCLUDE_DIRS "."
                        EMBED_TXTFILES "web/index.html"
                        REQUIRES board core drivers gfx console nvs_flash esp_timer

@@ -383,17 +383,35 @@ static void task(void*) {
     bool dimmed = false, asleep = false;
     uint8_t contrast;
     uint32_t sleep_s;
+    bool rotated;
     {
         Guard g;
         contrast = g_cfg.contrast;
         sleep_s = g_cfg.sleep_s;
-        if (g_live.display_ok) g_oled.set_rotated(g_cfg.rotate);
+        rotated = g_cfg.rotate;
+        if (g_live.display_ok) g_oled.set_rotated(rotated);
     }
     TickType_t wake = xTaskGetTickCount();
     while (true) {
         esp_task_wdt_reset();
         const uint32_t now = now_ms();
         const bool blink = (now / 500) & 1;
+
+        // Display settings can change from the menu, the web page or the console.
+        {
+            uint8_t c;
+            bool rot;
+            {
+                Guard g;
+                c = g_cfg.contrast;
+                rot = g_cfg.rotate;
+                sleep_s = g_cfg.sleep_s;
+            }
+            if (rot != rotated && g_live.display_ok) g_oled.set_rotated(rot);
+            rotated = rot;
+            if (c != contrast && g_live.display_ok && !dimmed && !asleep) g_oled.set_contrast(c);
+            contrast = c;
+        }
 
         // Inputs.
         const int det = g_enc.take_detents();

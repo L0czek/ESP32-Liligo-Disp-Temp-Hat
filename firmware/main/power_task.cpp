@@ -153,6 +153,10 @@ static void task(void*) {
             Guard g;
             s_pm.set_config(g_cfg.power);
             g_ina.set_gain(g_cfg.ina_gain);
+            if (g_live.learned_reset) {
+                for (int k = 0; k < kN; ++k) s_pm.set_learned(k, 0, 0);
+                g_live.learned_reset = false;
+            }
             if (g_live.stop && !was_stop) s_pm.all_off(now);
             was_stop = g_live.stop;
             if (iter % 10 == 0) control(now);
@@ -209,6 +213,7 @@ static void task(void*) {
                 c.duty_avg += ((on ? 1.0f : 0.0f) - c.duty_avg) * (0.010f / 60.0f);
                 g_live.cold_w[k] = s_pm.cold_w(k);
                 g_live.hot_w[k] = s_pm.hot_w(k);
+                if (g_live.learned_reset) continue;  // reset_learned() pending
                 if (std::fabs(g_cfg.learned_cold_w[k] - s_pm.cold_w(k)) > 1.0f ||
                     std::fabs(g_cfg.learned_hot_w[k] - s_pm.hot_w(k)) > 1.0f) {
                     g_cfg.learned_cold_w[k] = s_pm.cold_w(k);

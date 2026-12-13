@@ -73,6 +73,7 @@ struct Live {
     float cj_top = NAN, cj_bottom = NAN;
     float cold_w[kN] = {}, hot_w[kN] = {};
     bool learned_dirty = false;
+    bool learned_reset = false;  // request: power task forgets the learned powers
     int alarms_unacked = 0;
 };
 
