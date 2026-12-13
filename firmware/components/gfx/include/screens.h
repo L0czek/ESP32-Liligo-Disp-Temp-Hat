@@ -21,6 +21,7 @@ struct ChannelView {
     int queue_pos = 0;           // >0: waiting for the power budget
     float power_w = 0;           // this heater's present power
     float cj_c = 0;              // cold-junction temperature used (NaN = internal)
+    char cj_src = 'b';           // where it comes from: 'b' U7/U8, 'p' a probe
     int duty_pct = 0;
     bool service_on = false;     // service mode: switched on by hand (may still be queued)
 };
@@ -80,18 +81,9 @@ struct DiagSensor {
     char role[4];      // "U7", "U8", "c4" (probe for TC4), "c4+" (several), "-"
     uint32_t fails;    // failed reads since boot
 };
-struct DiagChannel {
-    int n;
-    float temp;          // NaN: none
-    const char* fault;   // nullptr, or "OPEN", "NO CJ", ...
-    float cj;            // cold-junction temperature in use, NaN: none
-    char cj_src;         // 'b' U7/U8, 'p' probe, 'i' MAX31856 internal
-};
 struct DiagView {
     int nsensors = 0;
     DiagSensor s[12] = {};
-    int nch = 0;         // fitted channels only
-    DiagChannel ch[8] = {};
     float bus_v = NAN, amps = NAN, power_w = NAN;
     bool ina = false, max = false, pcf = false, oled = false;
     char addr[24] = "";  // IP address or why there is none

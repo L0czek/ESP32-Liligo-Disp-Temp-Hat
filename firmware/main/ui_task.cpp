@@ -179,6 +179,11 @@ static void handle(Ev ev, int detents) {
         const gfx::MenuExit x = s_menu.event(ev, detents);
         if (x == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
         if (x == gfx::MenuExit::Diagnostics) open_diag(true);
+        if (x == gfx::MenuExit::Heaters) {
+            s_screen = Screen::Home;  // a screen, not a page of the menu: BACK = hotplate
+            s_field = 0;
+            s_editing = false;
+        }
         return;
     }
     bool stopped;
@@ -342,6 +347,7 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
         v.queue_pos = c.queue_pos;
         v.power_w = c.power_w;
         v.cj_c = c.cj_src == core::CjSource::Internal ? NAN : c.cj_c;  // panel: "CJ int"
+        v.cj_src = c.cj_src == core::CjSource::Probe ? 'p' : 'b';
         v.duty_pct = c.mode == Mode::Manual ? cc.manual_pct : static_cast<int>(c.duty_avg * 100 + 0.5f);
         v.service_on = c.service_on;
     }
@@ -371,18 +377,6 @@ static void build_diag(gfx::DiagView& v) {
             std::snprintf(d.role, sizeof d.role, "c%d%s", first, users > 1 ? "+" : "");
         else
             std::snprintf(d.role, sizeof d.role, "-");
-    }
-    v.nch = 0;
-    for (int n = 0; n < kN; ++n) {
-        if (!g_cfg.ch[n].enabled) continue;
-        const ChannelLive& c = g_live.ch[n];
-        gfx::DiagChannel& d = v.ch[v.nch++];
-        d.n = n;
-        d.temp = c.valid ? c.temp_c : NAN;
-        d.fault = c.cj_missing ? "NO CJ" : c.valid ? nullptr : channel_fault(c);
-        if (!d.fault && !c.valid) d.fault = "--";
-        d.cj = c.cj_c;
-        d.cj_src = c.cj_src == core::CjSource::Probe ? 'p' : c.cj_src == core::CjSource::Board ? 'b' : 'i';
     }
     v.bus_v = g_live.bus_v;
     v.amps = g_live.amps;

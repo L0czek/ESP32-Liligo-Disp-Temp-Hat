@@ -23,8 +23,8 @@ struct MenuHost {
     virtual ~MenuHost() = default;
 };
 
-// Diagnostics: "Diagnostics" chosen (the app shows the diagnostics pages).
-enum class MenuExit { None, Closed, Service, Diagnostics };
+// Diagnostics / Heaters: that line chosen (the app shows the diagnostics pages / heater list).
+enum class MenuExit { None, Closed, Service, Diagnostics, Heaters };
 
 class Menu {
 public:
@@ -44,7 +44,7 @@ public:
 private:
     enum class Level : uint8_t { Top, Channels, Settings };
     enum class Edit : uint8_t { None, Number, Choice, Text, Calibrate, ConfirmReset };
-    enum class LineKind : uint8_t { Group, Channel, Setting, Calibrate, Reset, Diagnostics, Service };
+    enum class LineKind : uint8_t { Group, Channel, Setting, Calibrate, Reset, Diagnostics, Heaters, Service };
     struct Line {
         LineKind kind;
         int index;  // group, channel, or ref index (core::ref_at)

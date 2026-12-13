@@ -61,7 +61,7 @@ static MenuExit ev(Menu& m, Ev e, int n = 1) {
 // Top level -> Channels -> TCn -> the setting at index `line`.
 static void to_channel_setting(Menu& m, int ch, int line) {
     m.open();
-    ev(m, Ev::Rotate, 1);
+    ev(m, Ev::Rotate, 2);
     ev(m, Ev::Push);            // Channels
     if (ch) ev(m, Ev::Rotate, ch);
     ev(m, Ev::Push);            // TCn
@@ -144,7 +144,7 @@ static void menu_password_editor() {
     std::strcpy(h.env.wifi_pass, "oldpass99");
     Menu m(h);
     m.open();
-    ev(m, Ev::Rotate, 5);  // Network
+    ev(m, Ev::Rotate, 6);  // Network
     ev(m, Ev::Push);
     ev(m, Ev::Rotate, 6);  // AP password
     ev(m, Ev::Push);
@@ -178,12 +178,12 @@ static void menu_actions_and_exit() {
     CHECK(ev(m, Ev::Back) == MenuExit::Closed);
     CHECK(!m.active());
     m.open();
-    ev(m, Ev::Rotate, 7);  // Service mode
+    ev(m, Ev::Rotate, 8);  // Service mode
     CHECK(ev(m, Ev::Push) == MenuExit::Service);
     CHECK(!m.active());
     // Power -> last line "Reset learned": BACK = no, CONFIRM = yes.
     m.open();
-    ev(m, Ev::Rotate, 3);  // Power
+    ev(m, Ev::Rotate, 4);  // Power
     ev(m, Ev::Push);
     ev(m, Ev::Rotate, 20);  // past the end: stays on the last line
     ev(m, Ev::Push);
@@ -209,7 +209,7 @@ static void menu_service_refused_during_stop() {
     h.stop = true;
     Menu m(h);
     m.open();
-    ev(m, Ev::Rotate, 7);  // Service mode
+    ev(m, Ev::Rotate, 8);  // Service mode
     CHECK(ev(m, Ev::Push) == MenuExit::None);
     CHECK(m.active());
     CHECK(!std::strcmp(m.message(), "resume from STOP first"));
@@ -221,7 +221,7 @@ static void menu_text_confirm_empty_keeps() {
     std::strcpy(h.env.home_ssid, "My Net");
     Menu m(h);
     m.open();
-    ev(m, Ev::Rotate, 5);  // Network
+    ev(m, Ev::Rotate, 6);  // Network
     ev(m, Ev::Push);
     ev(m, Ev::Rotate, 4);  // Home network
     ev(m, Ev::Push);
@@ -262,19 +262,23 @@ static void menu_open_at_channel() {
     CHECK(ev(m, Ev::Back) == MenuExit::Closed);
 }
 
-// "Diagnostics" is the first line and leaves the menu for the diagnostics pages; going up
-// from a group lands back on that group's line.
-static void menu_diagnostics_line() {
+// "Heater list" and "Diagnostics" are the first lines and leave the menu for those screens;
+// going up from a group lands back on that group's line.
+static void menu_screen_lines() {
     FakeHost h;
     Menu m(h);
     m.open();
+    CHECK(ev(m, Ev::Push) == MenuExit::Heaters);  // first, as the web page's first tab
+    CHECK(!m.active());
+    m.open();
+    ev(m, Ev::Rotate, 1);
     CHECK(ev(m, Ev::Push) == MenuExit::Diagnostics);
     CHECK(!m.active());
     m.open();
-    ev(m, Ev::Rotate, 7);  // the last line
+    ev(m, Ev::Rotate, 8);  // the last line
     CHECK(ev(m, Ev::Push) == MenuExit::Service);
     m.open();
-    ev(m, Ev::Rotate, 3);  // Power
+    ev(m, Ev::Rotate, 4);  // Power
     ev(m, Ev::Push);
     ev(m, Ev::Back);
     ev(m, Ev::Push);       // Power again, not Safety
@@ -290,33 +294,22 @@ static void diag_pages() {
     v.s[0] = {"755449", 22.31f, "U8", 0};
     v.s[1] = {"755a03", 23.25f, "U7", 0};
     v.s[2] = {"998877", NAN, "c4+", 1234};
-    v.nch = 2;
-    v.ch[0] = {4, NAN, "OPEN", 22.5f, 'b'};
-    v.ch[1] = {6, 22.2f, nullptr, 22.4f, 'b'};
     v.bus_v = 24.1f; v.amps = 2.0f; v.power_w = 48.2f;
     v.ina = v.max = v.pcf = v.oled = true;
     std::snprintf(v.addr, sizeof v.addr, "10.8.0.104");
-    const int pages = gfx::diag_page_count(v);
-    CHECK(pages == 3);
+    CHECK(gfx::diag_page_count(v) == 2);
     char title[24], lines[7][24];
     int n = gfx::diag_page(v, 0, title, lines);
     CHECK(!std::strcmp(title, "1-Wire: 3 found") && n == 3);
     CHECK(!std::strcmp(lines[0], "755449  22.3 U8  ok"));
     CHECK(!std::strcmp(lines[2], "998877    -- c4+ e999"));
     n = gfx::diag_page(v, 1, title, lines);
-    CHECK(!std::strcmp(title, "Thermocouples") && n == 2);
-    CHECK(!std::strcmp(lines[0], "TC4 OPEN    cj 22.5b"));
-    CHECK(!std::strcmp(lines[1], "TC6  22.2   cj 22.4b"));
-    n = gfx::diag_page(v, 2, title, lines);
     CHECK(!std::strcmp(title, "Power & chips"));
-    for (int p = 0; p < pages; ++p) {
-        n = gfx::diag_page(v, p, title, lines);
-        for (int i = 0; i < n; ++i) CHECK(std::strlen(lines[i]) <= 21);
-    }
-    // More channels than fit: a second Thermocouples page.
-    v.nch = 8;
-    for (int i = 0; i < 8; ++i) v.ch[i] = {i, 20.0f + i, nullptr, 22.0f, 'b'};
-    CHECK(gfx::diag_page_count(v) == 4);
+    for (int i = 0; i < n; ++i) CHECK(std::strlen(lines[i]) <= 21);
+    // More sensors than fit: a second 1-Wire page.
+    v.nsensors = 9;
+    for (int i = 3; i < 9; ++i) v.s[i] = {"aabbcc", 20.0f, "-", 0};
+    CHECK(gfx::diag_page_count(v) == 3);
 }
 
 int main() {
@@ -330,7 +323,7 @@ int main() {
     menu_text_confirm_empty_keeps();
     menu_open_at_channels();
     menu_open_at_channel();
-    menu_diagnostics_line();
+    menu_screen_lines();
     diag_pages();
     menu_actions_and_exit();
     menu_service_refused_during_stop();

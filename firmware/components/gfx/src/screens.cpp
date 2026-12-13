@@ -135,7 +135,7 @@ void draw_channel(Framebuffer& fb, const SystemView& s, const ChannelView& c, in
     if (std::isnan(c.cj_c))
         std::snprintf(buf, sizeof buf, "P %3.0fW  CJ int", c.power_w);
     else
-        std::snprintf(buf, sizeof buf, "P %3.0fW  CJ %4.1f", c.power_w, c.cj_c);
+        std::snprintf(buf, sizeof buf, "P %3.0fW  CJ %4.1f%c", c.power_w, c.cj_c, c.cj_src);
     fb.text(0, 47, buf);
 }
 
@@ -314,18 +314,12 @@ void temp5(char* b, size_t n, float c) {
         std::snprintf(b, n, "%5.1f", c);
 }
 
-void temp4(char* b, size_t n, float c) {
-    if (std::isnan(c))
-        std::snprintf(b, n, "  --");
-    else
-        std::snprintf(b, n, "%4.1f", c);
-}
 }  // namespace
 
-int diag_page_count(const DiagView& v) { return pages_of(v.nsensors) + pages_of(v.nch) + 1; }
+int diag_page_count(const DiagView& v) { return pages_of(v.nsensors) + 1; }
 
 int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]) {
-    const int ps = pages_of(v.nsensors), pc = pages_of(v.nch);
+    const int ps = pages_of(v.nsensors);
     int n = 0;
     if (p < ps) {
         line(title, "1-Wire: %d found", v.nsensors);
@@ -340,25 +334,6 @@ int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]) {
             line(lines[n], "%-6.6s %s %-3.3s %s", s.id, t, s.role, st);
         }
         if (!v.nsensors) line(lines[n++], "no DS18B20 found");
-        return n;
-    }
-    p -= ps;
-    if (p < pc) {
-        line(title, "Thermocouples");
-        for (int i = p * kDiagRows; i < v.nch && n < kDiagRows; ++i, ++n) {
-            const DiagChannel& c = v.ch[i];
-            char val[12], cj[8];
-            if (c.fault) {
-                std::snprintf(val, sizeof val, "%-7.7s", c.fault);
-            } else {
-                char t[8];
-                temp5(t, sizeof t, c.temp);
-                std::snprintf(val, sizeof val, "%s  ", t);
-            }
-            temp4(cj, sizeof cj, c.cj);
-            line(lines[n], "TC%d %s cj %s%c", c.n, val, cj, c.cj_src);
-        }
-        if (!v.nch) line(lines[n++], "no channel fitted");
         return n;
     }
     line(title, "Power & chips");

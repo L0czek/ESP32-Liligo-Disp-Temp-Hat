@@ -115,7 +115,7 @@
   <details class="card">
     <summary>Details: each heater</summary>
     <table>
-      <thead><tr><th>Heater</th><th>Temp</th><th>Setpoint</th><th>State</th><th>Mode</th></tr></thead>
+      <thead><tr><th>Heater</th><th>Temp</th><th title="cold junction: b = between U7 and U8, p = probe, i = MAX31856 internal">Cold junct.</th><th>Setpoint</th><th>State</th><th>Mode</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </details>
@@ -128,13 +128,10 @@
 </main>
 <main id="diag" hidden>
   <div class="mute">What the sensors and chips report, live: the same as the panel's Diagnostics
-    pages. Cold junction: <b>b</b> = between U7 and U8, <b>p</b> = a probe, <b>i</b> = the MAX31856's own.</div>
+    pages. Each thermocouple's reading and cold junction are in the Hotplate tab's Details.</div>
   <section class="card"><h3>1-Wire sensors (DS18B20)</h3>
     <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
     <tbody id="dow"></tbody></table></section>
-  <section class="card"><h3>Thermocouples (fitted channels)</h3>
-    <table><thead><tr><th>Channel</th><th>Temperature</th><th>Fault</th><th>Cold junction</th></tr></thead>
-    <tbody id="dtc"></tbody></table></section>
   <section class="card"><h3>Power and chips</h3><div id="dpw"></div></section>
 </main>
 <script>
@@ -229,6 +226,7 @@ function render(s) {
     <tr class="${c.enabled ? '' : 'dis'}">
       <td><b>K${c.n + 1}</b> <span class="mute">TC${c.n}</span></td>
       <td class="t">${fmt(c.temp, 1)}${c.temp === null ? '' : ' °C'}</td>
+      <td class="mute">${c.cj === null || c.cj === undefined ? '–' : fmt(c.cj, 1) + ' ' + ({ board: 'b', probe: 'p', internal: 'i' }[c.cj_src] || '')}</td>
       <td><input id="set${c.n}" type="number" min="0" max="${c.max}" value="${c.set}"
                  onchange="setCh(${c.n})"> <span class="mute">max ${c.max}</span></td>
       <td>${state(c)}</td>
@@ -249,11 +247,6 @@ function renderDiag(s) {
   $('dow').replaceChildren(...(s.ow || []).map(o =>
     cells(o.id, t(o.c), o.role || '-', o.fails ? o.fails : 'none', o.rom)));
   if (!(s.ow || []).length) $('dow').replaceChildren(cells('no DS18B20 found'));
-  const src = { board: 'b', probe: 'p', internal: 'i' };
-  const fitted = s.ch.filter(c => c.enabled);
-  $('dtc').replaceChildren(...fitted.map(c =>
-    cells('TC' + c.n + ' (K' + (c.n + 1) + ')', t(c.temp), c.fault || '', t(c.cj) + ' ' + (src[c.cj_src] || ''))));
-  if (!fitted.length) $('dtc').replaceChildren(cells('no channel fitted'));
   const ch = s.chips || {};
   const ok = b => b ? 'ok' : 'NOT ANSWERING';
   $('dpw').textContent = `${fmt(s.bus_v, 2)} V · ${fmt(s.amps, 2)} A · ${fmt(s.power_w, 1)} W   |   ` +

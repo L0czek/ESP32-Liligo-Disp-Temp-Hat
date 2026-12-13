@@ -13,7 +13,8 @@ namespace {
 
 const char* const kGroups[] = {"Channels", "Sensors", "Power", "Safety", "Network", "Display"};
 constexpr int kGroupCount = 6;
-constexpr int kTopLines = kGroupCount + 2;  // "Diagnostics", the groups, "Service mode"
+constexpr int kTopLines = kGroupCount + 3;  // "Heater list", "Diagnostics", groups, "Service mode"
+constexpr int kFirstGroupLine = 2;
 constexpr char kChars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&*+-=?@_. ";  // space last: network names have them
 constexpr int kCharCount = sizeof(kChars) - 1;
 constexpr int kRowH = 8;
@@ -66,6 +67,7 @@ void Menu::open_channel(int ch) {
 int Menu::lines(Line* out) const {
     int n = 0;
     if (level_ == Level::Top) {
+        out[n++] = {LineKind::Heaters, 0};  // the screens first, in the web page's tab order
         out[n++] = {LineKind::Diagnostics, 0};
         for (int g = 0; g < kGroupCount; ++g) out[n++] = {LineKind::Group, g};
         out[n++] = {LineKind::Service, 0};
@@ -114,7 +116,7 @@ MenuExit Menu::event(Ev ev, int detents) {
                 level_ = Level::Channels;
                 sel_ = ch_;
             } else {
-                sel_ = level_ == Level::Settings ? group_ + 1 : 1;  // + the Diagnostics line
+                sel_ = kFirstGroupLine + (level_ == Level::Settings ? group_ : 0);
                 level_ = Level::Top;
             }
             top_ = 0;
@@ -147,6 +149,9 @@ MenuExit Menu::activate(const Line& l) {
         case LineKind::Diagnostics:
             active_ = false;
             return MenuExit::Diagnostics;
+        case LineKind::Heaters:
+            active_ = false;
+            return MenuExit::Heaters;
         case LineKind::Service:
             if (!h_.can_enter_service(msg_, sizeof msg_)) break;
             active_ = false;
@@ -376,6 +381,7 @@ void Menu::draw(Framebuffer& fb, bool blink) {
                 case LineKind::Calibrate: std::snprintf(label, sizeof label, "Calibrate I"); break;
                 case LineKind::Reset: std::snprintf(label, sizeof label, "Reset learned"); break;
                 case LineKind::Diagnostics: std::snprintf(label, sizeof label, "Diagnostics"); break;
+                case LineKind::Heaters: std::snprintf(label, sizeof label, "Heater list"); break;
                 case LineKind::Service: std::snprintf(label, sizeof label, "Service mode"); break;
             }
             line_value(li, e, value, sizeof value);

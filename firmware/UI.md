@@ -96,7 +96,7 @@ TC0  K1         AUTO
      182.4 °C         (big font)
                       
 Set ▌180▐  Out  35% ■ 
-P 146W  CJ 31.2  60s  
+P 146W  CJ 31.2b 60s  
 ```
 
 Lines: channel and its relay, mode (`OFF` / `AUTO` / `MAN`); big temperature with one
@@ -225,7 +225,8 @@ stop, mode); the menu is for what is set once.
 
 ```
 ▌SETTINGS            ▐    title row, inverted
-▌Diagnostics         ▐    highlighted line inverted
+▌Heater list         ▐    highlighted line inverted: opens the heater list (1); BACK there = hotplate
+ Diagnostics              opens the diagnostics pages (5a); the same order as the web page's tabs
  Channels           >     7 lines visible, scroll bar on the right edge when longer
  Sensors            >
  Power              >
@@ -281,19 +282,18 @@ in every menu and editor; alarm popups come on top of the menu.
 ### 5a. Diagnostics
 
 Read-only pages of what the sensors and chips report, live. **Open:** CONFIRM on the
-hotplate, the heater list or a heater's screen (BACK returns there), or the first line of
-the menu (BACK returns to the menu). Rotate turns the pages; the title row shows `1/3`.
+hotplate, the heater list or a heater's screen (BACK returns there), or the second line of
+the menu (BACK returns to the menu). Rotate turns the pages; the title row shows `1/2`.
+Only what no other screen shows: each thermocouple's reading is on the heater list, its
+cold junction on its heater screen (`CJ 22.4b`: b = between U7 and U8, p = a probe,
+`CJ int` = the MAX31856's own sensor).
 
 ```
-1-Wire: 2 found  1/3      every DS18B20: short id, temperature, role, failed reads
+1-Wire: 2 found  1/2      every DS18B20: short id, temperature, role, failed reads
 755449  22.3 U8  ok       role: U7, U8, cN (cold-junction probe for TCn; cN+ for several), -
 755a03  23.2 U7  e3       eN: N reads failed since boot (CRC, no answer)
 
-Thermocouples    2/3      fitted channels: temperature or fault, cold junction in use
-TC4 OPEN    cj 22.5b      b = between U7 and U8, p = probe, i = the MAX31856's own;
-TC6  22.2   cj 22.4b      shown even while the thermocouple reads OPEN
-
-Power & chips    3/3      supply V / A / W; INA226, MAX31856, PCF8574, OLED answering; IP
+Power & chips    2/2      supply V / A / W; INA226, MAX31856, PCF8574, OLED answering; IP
 ```
 
 The web page has the same as its Diagnostics tab; the console has `ow` and `status`.
