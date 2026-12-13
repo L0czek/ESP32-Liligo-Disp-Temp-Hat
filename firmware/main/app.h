@@ -58,6 +58,7 @@ struct OwSensor {
     float c = NAN;
     bool ok = false;
     uint32_t t_ms = 0;  // time of the reading in c
+    uint32_t fails = 0;  // failed reads since boot (CRC, no answer): diagnostics
 };
 
 struct Live {

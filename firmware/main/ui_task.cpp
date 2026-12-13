@@ -61,6 +61,15 @@ enum class Screen { Home, Channel, Confirm, ServiceEnter, Service, All };
 static Screen s_screen = Screen::All;  // main screen: the whole object
 static int s_sel = 0;        // Home: highlighted channel
 static int s_svc_sel = 0;    // Service: highlighted heater
+static bool s_diag = false;  // diagnostics pages open (over any screen, as the menu)
+static bool s_diag_menu = false;  // opened from the menu: BACK returns there, else to the screen
+static int s_diag_page = 0;
+
+static void open_diag(bool from_menu) {
+    s_diag = true;
+    s_diag_menu = from_menu;
+    s_diag_page = 0;
+}
 static int s_field = 0;      // Channel: 0 setpoint, 1 mode, 2 manual duty
 static bool s_editing = false;
 static float s_edit_sp = 0;
@@ -157,8 +166,19 @@ static void handle(Ev ev, int detents) {
     }
     // Settings menu on top of the screens (also over STOP: with every heater off it is the
     // safest time to change settings). BACK held 2 s is STOP before events get here.
+    // Diagnostics pages: turn = page, BACK = back where they were opened from.
+    if (s_diag) {
+        if (ev == Ev::Rotate) s_diag_page += detents;
+        if (ev == Ev::Back) {
+            s_diag = false;
+            if (s_diag_menu) s_menu.open();
+        }
+        return;
+    }
     if (s_menu.active()) {
-        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
+        const gfx::MenuExit x = s_menu.event(ev, detents);
+        if (x == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
+        if (x == gfx::MenuExit::Diagnostics) open_diag(true);
         return;
     }
     bool stopped;
@@ -190,8 +210,10 @@ static void handle(Ev ev, int detents) {
                 s_screen = Screen::Channel;
                 s_field = 0;
                 s_editing = false;
-            } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
-                s_menu.open_channels(s_sel);  // CONFIRM / hold = settings everywhere
+            } else if (ev == Ev::Confirm) {
+                open_diag(false);
+            } else if (ev == Ev::PushLong) {
+                s_menu.open_channels(s_sel);  // hold = settings, here at this heater
             } else if (ev == Ev::Back) {
                 s_screen = Screen::All;
                 s_field = 0;
@@ -224,7 +246,9 @@ static void handle(Ev ev, int detents) {
                 }
             } else if (ev == Ev::Back) {
                 s_screen = Screen::Home;  // per-heater list
-            } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
+            } else if (ev == Ev::Confirm) {
+                open_diag(false);
+            } else if (ev == Ev::PushLong) {
                 s_menu.open();  // settings
             }
             break;
@@ -255,7 +279,9 @@ static void handle(Ev ev, int detents) {
                     s_field = ((s_field + detents) % fc + fc) % fc;
                 } else if (ev == Ev::Push) {
                     begin_edit();
-                } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
+                } else if (ev == Ev::Confirm) {
+                    open_diag(false);
+                } else if (ev == Ev::PushLong) {
                     s_menu.open_channel(s_sel);  // this heater's settings: type, max, cold junction
                 } else if (ev == Ev::Back) {
                     s_screen = Screen::Home;
@@ -321,6 +347,53 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
     }
 }
 
+// What the sensors and chips report, for the diagnostics pages.
+static void build_diag(gfx::DiagView& v) {
+    Guard g;
+    v.nsensors = std::min(g_live.ow_count, 12);
+    for (int i = 0; i < v.nsensors; ++i) {
+        const OwSensor& o = g_live.ow[i];
+        gfx::DiagSensor& d = v.s[i];
+        core::sensor_id(o.rom, d.id, sizeof d.id);
+        d.c = o.ok ? o.c : NAN;
+        d.fails = o.fails;
+        int users = 0, first = -1;
+        for (int n = 0; n < kN; ++n)
+            if (g_cfg.ch[n].cj_ref == o.rom) {
+                if (first < 0) first = n;
+                ++users;
+            }
+        if (o.rom == g_cfg.cj_top_rom)
+            std::snprintf(d.role, sizeof d.role, "U7");
+        else if (o.rom == g_cfg.cj_bottom_rom)
+            std::snprintf(d.role, sizeof d.role, "U8");
+        else if (users)
+            std::snprintf(d.role, sizeof d.role, "c%d%s", first, users > 1 ? "+" : "");
+        else
+            std::snprintf(d.role, sizeof d.role, "-");
+    }
+    v.nch = 0;
+    for (int n = 0; n < kN; ++n) {
+        if (!g_cfg.ch[n].enabled) continue;
+        const ChannelLive& c = g_live.ch[n];
+        gfx::DiagChannel& d = v.ch[v.nch++];
+        d.n = n;
+        d.temp = c.valid ? c.temp_c : NAN;
+        d.fault = c.cj_missing ? "NO CJ" : c.valid ? nullptr : channel_fault(c);
+        if (!d.fault && !c.valid) d.fault = "--";
+        d.cj = c.cj_c;
+        d.cj_src = c.cj_src == core::CjSource::Probe ? 'p' : c.cj_src == core::CjSource::Board ? 'b' : 'i';
+    }
+    v.bus_v = g_live.bus_v;
+    v.amps = g_live.amps;
+    v.power_w = g_live.power_w;
+    v.ina = g_live.ina_ok;
+    v.max = g_live.tc_ok;
+    v.pcf = g_live.pcf_ok;
+    v.oled = g_live.display_ok;
+    std::snprintf(v.addr, sizeof v.addr, "%s", wifi_address());
+}
+
 static void render(bool blink) {
     gfx::SystemView s;
     gfx::ChannelView ch[kN];
@@ -330,8 +403,16 @@ static void render(bool blink) {
         Guard g;
         stopped = g_live.stop;
     }
-    if (s_menu.active()) {
-        s_menu.draw(s_fb, blink);
+    if (s_diag || s_menu.active()) {
+        if (s_diag) {
+            gfx::DiagView v;
+            build_diag(v);
+            const int pages = gfx::diag_page_count(v);
+            s_diag_page = std::max(0, std::min(s_diag_page, pages - 1));
+            gfx::draw_diag(s_fb, v, s_diag_page);
+        } else {
+            s_menu.draw(s_fb, blink);
+        }
         if (stopped) {  // STOP (BACK held, web, console) must show whatever is open
             s_fb.fill(0, gfx::Framebuffer::kH - 9, gfx::Framebuffer::kW, 9);
             s_fb.text(1, gfx::Framebuffer::kH - 8, "STOP: heaters off", gfx::font_small, false);

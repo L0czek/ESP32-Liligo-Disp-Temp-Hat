@@ -203,6 +203,11 @@ static esp_err_t h_status(httpd_req_t* r) {
     Out o{buf, sizeof buf};
     Alarm al[core::AlarmList::kCap];
     const int nal = alarm_list(al, core::AlarmList::kCap);
+    char addr[24];
+    {
+        Guard g;
+        std::snprintf(addr, sizeof addr, "%s", wifi_address());
+    }
     {
         Guard g;
         o.add("{");
@@ -238,7 +243,30 @@ static esp_err_t h_status(httpd_req_t* r) {
                 o.add("null}");
             if (n < kN - 1) o.add(",");
         }
-        o.add("],\"alarm_list\":[");  // newest first; the panel shows the oldest as a popup
+        // Diagnostics: every DS18B20 (role: U7, U8, or the channels using it as a probe),
+        // the chips, the network address.
+        o.add("],\"ow\":[");
+        for (int i = 0; i < g_live.ow_count; ++i) {
+            const OwSensor& s = g_live.ow[i];
+            char id[12], role[24] = "";
+            core::sensor_id(s.rom, id, sizeof id);
+            if (s.rom == g_cfg.cj_top_rom) std::snprintf(role, sizeof role, "U7");
+            else if (s.rom == g_cfg.cj_bottom_rom) std::snprintf(role, sizeof role, "U8");
+            for (int n = 0; n < kN; ++n)
+                if (g_cfg.ch[n].cj_ref == s.rom) {
+                    const size_t l = std::strlen(role);
+                    std::snprintf(role + l, sizeof role - l, "%sTC%d", l ? " " : "", n);
+                }
+            o.add("%s{\"id\":\"%s\",\"rom\":\"%016llx\",", i ? "," : "", id,
+                  static_cast<unsigned long long>(s.rom));
+            o.num("c", s.ok ? s.c : NAN, 2);
+            o.add("\"fails\":%u,\"role\":\"%s\"}", static_cast<unsigned>(s.fails), role);
+        }
+        o.add("],\"chips\":{\"ina226\":%s,\"max31856\":%s,\"pcf8574\":%s,\"display\":%s},\"addr\":",
+              g_live.ina_ok ? "true" : "false", g_live.tc_ok ? "true" : "false",
+              g_live.pcf_ok ? "true" : "false", g_live.display_ok ? "true" : "false");
+        o.str(addr);
+        o.add(",\"alarm_list\":[");  // newest first; the panel shows the oldest as a popup
         for (int i = 0; i < nal; ++i) {
             o.add("%s{\"id\":%u,\"title\":", i ? "," : "", static_cast<unsigned>(al[i].id));
             o.str(al[i].title);

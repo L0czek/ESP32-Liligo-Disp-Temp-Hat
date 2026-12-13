@@ -97,6 +97,24 @@ int main(int argc, char** argv) {
     draw_home(fb, s, ch, 2);
     draw_alarm(fb, "ALARM  TC2", "Thermocouple OPEN", "Heater K3 is OFF");
     save(fb, dir + "/alarm.pbm");
+    {
+        gfx::DiagView v;
+        v.nsensors = 3;
+        v.s[0] = {"755449", 22.31f, "U8", 0};
+        v.s[1] = {"755a03", 23.25f, "U7", 0};
+        v.s[2] = {"998877", 24.1f, "c5", 3};
+        v.nch = 3;
+        v.ch[0] = {4, NAN, "OPEN", 22.5f, 'b'};
+        v.ch[1] = {5, 183.4f, nullptr, 22.6f, 'b'};
+        v.ch[2] = {6, 22.2f, nullptr, 24.1f, 'p'};
+        v.bus_v = 24.1f; v.amps = 2.0f; v.power_w = 48.2f;
+        v.ina = v.max = v.pcf = v.oled = true;
+        std::snprintf(v.addr, sizeof v.addr, "10.8.0.104");
+        for (int p = 0; p < 3; ++p) {
+            gfx::draw_diag(fb, v, p);
+            save(fb, dir + "/diag" + std::to_string(p + 1) + ".pbm");
+        }
+    }
     s.amps = 6.84f;
     s.power_w = 164;
     for (int n = 0; n < 8; ++n) ch[n].service_on = false;

@@ -242,7 +242,8 @@ static int cmd_ow(int, char**) {
                                                           : "";
         char id[12];
         core::sensor_id(s.rom, id, sizeof id);
-        std::printf("%d  %s  %016llx  %7.3f C%s", i, id, static_cast<unsigned long long>(s.rom), s.c, role);
+        std::printf("%d  %s  %016llx  %7.3f C  fails %u%s", i, id, static_cast<unsigned long long>(s.rom), s.c,
+                    static_cast<unsigned>(s.fails), role);
         bool first = true;
         for (int n = 0; n < kN; ++n) {
             if (g_cfg.ch[n].cj_ref != s.rom) continue;

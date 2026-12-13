@@ -2,6 +2,7 @@
 // no hardware, no globals, so the host renders the same pixels for review.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "framebuffer.h"
@@ -71,6 +72,34 @@ void draw_stop(Framebuffer& fb);
 // Service mode: every heater's temperature and state, total current.
 void draw_service(Framebuffer& fb, const SystemView& s, const ChannelView ch[8], int selected);
 void draw_alarm(Framebuffer& fb, const char* title, const char* line1, const char* line2);
+
+// Diagnostics (menu > Diagnostics): read-only pages of what the sensors and chips report.
+struct DiagSensor {
+    char id[8];        // 6-digit short id
+    float c;           // NaN: no reading
+    char role[4];      // "U7", "U8", "c4" (probe for TC4), "c4+" (several), "-"
+    uint32_t fails;    // failed reads since boot
+};
+struct DiagChannel {
+    int n;
+    float temp;          // NaN: none
+    const char* fault;   // nullptr, or "OPEN", "NO CJ", ...
+    float cj;            // cold-junction temperature in use, NaN: none
+    char cj_src;         // 'b' U7/U8, 'p' probe, 'i' MAX31856 internal
+};
+struct DiagView {
+    int nsensors = 0;
+    DiagSensor s[12] = {};
+    int nch = 0;         // fitted channels only
+    DiagChannel ch[8] = {};
+    float bus_v = NAN, amps = NAN, power_w = NAN;
+    bool ina = false, max = false, pcf = false, oled = false;
+    char addr[24] = "";  // IP address or why there is none
+};
+int diag_page_count(const DiagView& v);
+// Page p's title and lines (at most 7, each at most 21 characters); returns the count.
+int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]);
+void draw_diag(Framebuffer& fb, const DiagView& v, int page);
 void draw_dialog(Framebuffer& fb, const char* title, const char* line1, const char* line2,
                  const char* footer);
 

@@ -38,7 +38,7 @@ The input layer turns raw signals into events. Screens only ever see events.
 |---|---|
 | Rotate | Move cursor, or change the value being edited |
 | Push | Select / start editing / accept the edited value |
-| CONFIRM | On a screen: **settings**, like Push held. In a dialog: accept, "yes" |
+| CONFIRM | On a screen: **Diagnostics** (5a). In a dialog or the menu: accept, "yes" |
 | BACK | Cancel the edit, go up one level, "no" in a dialog |
 | **BACK held 2 s** | **STOP: all heaters off, from any screen.** Never needs confirmation. |
 | Push held | **Settings, everywhere**: the menu opens at what you are looking at (5) |
@@ -86,7 +86,7 @@ still shown when room allows).
 - Rotate: move the highlight over the 8 tiles.
 - Push: open **Channel** screen for the highlighted channel.
 - BACK: back to **All heaters**, the main screen (one setpoint for the whole object).
-- CONFIRM or Push held: the menu at **Channels**, on the highlighted heater.
+- Push held: the menu at **Channels**, on the highlighted heater. CONFIRM: Diagnostics.
 
 ### 2. Channel
 
@@ -111,8 +111,8 @@ line reads `waiting: 2nd in queue`.
   Setpoint changes take effect only on store, never while turning.
 - Mode change to `AUTO` or `MAN` asks "Heat TC0 (K1)? CON = yes".
 - BACK: Home.
-- CONFIRM or Push held: this heater's settings page (Fitted, Type, Max temp, Cold
-  junct., …: the same page as in the menu). The bottom line says `CON:settings`.
+- Push held: this heater's settings page (Fitted, Type, Max temp, Cold junct., …: the same
+  page as in the menu). CONFIRM: Diagnostics. The bottom line says `CON:diag hold:menu`.
 
 ### 3. Alarm popup
 
@@ -165,15 +165,16 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
        151 °C                 plate = average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
 [██████████████░░░░]          progress towards the setpoint
-     push:stop  CON:menu
+     push:stop  CON:diag
 ```
 
 - **Turn**: setpoint for every heater, 1 °C per detent, 10 °C when turned fast. It is
   stored 1.5 s after you stop turning (each channel clamped to its own max).
 - **Push**: start / stop heating. Nothing to confirm; push again stops.
 - **BACK**: per-heater list (Home); BACK there returns.
-- **CONFIRM**, or **hold push** (keep the knob pressed, 0.8 s): the settings menu (5); the
-  footer says so. Wi-Fi mode, address and passwords are under Network.
+- **Hold push** (keep the knob pressed, 0.8 s): the settings menu (5). Wi-Fi mode, address
+  and passwords are under Network.
+- **CONFIRM**: Diagnostics (5a); the footer says so.
 - `HOT` warns that the plate is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
@@ -215,7 +216,7 @@ screen always means settings, never something that switches heaters off.
 
 Every setting the firmware has, built from the settings table (`core/setting_table.h`):
 the web page's Settings tab and the console (`settings`, `get`, `set`) show the same
-settings with the same names, ranges and rules. **Open:** CONFIRM or hold push, on any screen. It
+settings with the same names, ranges and rules. **Open:** hold push, on any screen. It
 opens at what you are looking at: the top from the hotplate or the STOP screen (all heaters
 are off then: the safest time to change settings), Channels on the highlighted heater from
 the heater list, that heater's page from a heater's screen. BACK at the level it opened at
@@ -224,8 +225,9 @@ stop, mode); the menu is for what is set once.
 
 ```
 ▌SETTINGS            ▐    title row, inverted
-▌Channels           >▐    highlighted line inverted
- Sensors            >     7 lines visible, scroll bar on the right edge when longer
+▌Diagnostics         ▐    highlighted line inverted
+ Channels           >     7 lines visible, scroll bar on the right edge when longer
+ Sensors            >
  Power              >
  Safety             >
  Network            >
@@ -275,6 +277,26 @@ resume). While U7/U8 are unassigned, moving a channel's probe onto or off a DS18
 as a U7/U8 change. During STOP the menu's bottom line says so. The reason
 ("stop TC2 first") shows on the bottom line until the next input. BACK held 2 s is STOP
 in every menu and editor; alarm popups come on top of the menu.
+
+### 5a. Diagnostics
+
+Read-only pages of what the sensors and chips report, live. **Open:** CONFIRM on the
+hotplate, the heater list or a heater's screen (BACK returns there), or the first line of
+the menu (BACK returns to the menu). Rotate turns the pages; the title row shows `1/3`.
+
+```
+1-Wire: 2 found  1/3      every DS18B20: short id, temperature, role, failed reads
+755449  22.3 U8  ok       role: U7, U8, cN (cold-junction probe for TCn; cN+ for several), -
+755a03  23.2 U7  e3       eN: N reads failed since boot (CRC, no answer)
+
+Thermocouples    2/3      fitted channels: temperature or fault, cold junction in use
+TC4 OPEN    cj 22.5b      b = between U7 and U8, p = probe, i = the MAX31856's own;
+TC6  22.2   cj 22.4b      shown even while the thermocouple reads OPEN
+
+Power & chips    3/3      supply V / A / W; INA226, MAX31856, PCF8574, OLED answering; IP
+```
+
+The web page has the same as its Diagnostics tab; the console has `ow` and `status`.
 
 ### 6. Number editor
 

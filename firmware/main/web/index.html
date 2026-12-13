@@ -79,7 +79,8 @@
 <header>
   <h1>Hotplate</h1>
   <nav class="tabs"><button id="tabhot" class="on" onclick="show('hot')">Hotplate</button
-    ><button id="tabset" onclick="show('set')">Settings</button></nav>
+    ><button id="tabset" onclick="show('set')">Settings</button
+    ><button id="tabdiag" onclick="show('diag')">Diagnostics</button></nav>
   <div class="meta">
     <span><b id="pw">–</b> W</span><span><b id="amps">–</b> A</span><span><b id="volts">–</b> V</span>
   </div>
@@ -121,9 +122,20 @@
   <div id="msg"></div>
 </main>
 <main id="set" hidden>
-  <div class="mute">The same settings as the panel menu (CONFIRM or hold the knob) and the console (<code>settings</code>).
+  <div class="mute">The same settings as the panel menu (hold the knob) and the console (<code>settings</code>).
     Changes apply at once unless marked <i>after reboot</i>.</div>
   <div id="settings">loading…</div>
+</main>
+<main id="diag" hidden>
+  <div class="mute">What the sensors and chips report, live: the same as the panel's Diagnostics
+    pages. Cold junction: <b>b</b> = between U7 and U8, <b>p</b> = a probe, <b>i</b> = the MAX31856's own.</div>
+  <section class="card"><h3>1-Wire sensors (DS18B20)</h3>
+    <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
+    <tbody id="dow"></tbody></table></section>
+  <section class="card"><h3>Thermocouples (fitted channels)</h3>
+    <table><thead><tr><th>Channel</th><th>Temperature</th><th>Fault</th><th>Cold junction</th></tr></thead>
+    <tbody id="dtc"></tbody></table></section>
+  <section class="card"><h3>Power and chips</h3><div id="dpw"></div></section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -226,10 +238,35 @@ function render(s) {
     </tr>`).join('');
 }
 
+// Diagnostics tab: rebuilt from every status poll (1 s).
+function cells(...v) {
+  const tr = document.createElement('tr');
+  for (const x of v) { const td = document.createElement('td'); td.textContent = x; tr.append(td); }
+  return tr;
+}
+function renderDiag(s) {
+  const t = c => c === null || c === undefined ? '--' : c.toFixed(2) + ' °C';
+  $('dow').replaceChildren(...(s.ow || []).map(o =>
+    cells(o.id, t(o.c), o.role || '-', o.fails ? o.fails : 'none', o.rom)));
+  if (!(s.ow || []).length) $('dow').replaceChildren(cells('no DS18B20 found'));
+  const src = { board: 'b', probe: 'p', internal: 'i' };
+  const fitted = s.ch.filter(c => c.enabled);
+  $('dtc').replaceChildren(...fitted.map(c =>
+    cells('TC' + c.n + ' (K' + (c.n + 1) + ')', t(c.temp), c.fault || '', t(c.cj) + ' ' + (src[c.cj_src] || ''))));
+  if (!fitted.length) $('dtc').replaceChildren(cells('no channel fitted'));
+  const ch = s.chips || {};
+  const ok = b => b ? 'ok' : 'NOT ANSWERING';
+  $('dpw').textContent = `${fmt(s.bus_v, 2)} V · ${fmt(s.amps, 2)} A · ${fmt(s.power_w, 1)} W   |   ` +
+    `INA226 ${ok(ch.ina226)} · MAX31856 ${ok(ch.max31856)} · PCF8574 ${ok(ch.pcf8574)} · ` +
+    `display ${ok(ch.display)}   |   IP ${s.addr || ''}`;
+}
+
 async function refresh() {
   try {
     const r = await fetch('/api/status', { cache: 'no-store' });
-    render(await r.json());
+    const s = await r.json();
+    render(s);
+    renderDiag(s);
     $('conn').textContent = 'live';
   } catch (e) { $('conn').textContent = 'no connection'; }
 }
@@ -247,8 +284,10 @@ function show(v) {
   view = v;
   $('hot').hidden = v !== 'hot';
   $('set').hidden = v !== 'set';
+  $('diag').hidden = v !== 'diag';
   $('tabhot').classList.toggle('on', v === 'hot');
   $('tabset').classList.toggle('on', v === 'set');
+  $('tabdiag').classList.toggle('on', v === 'diag');
   if (v === 'set') loadSettings();
 }
 

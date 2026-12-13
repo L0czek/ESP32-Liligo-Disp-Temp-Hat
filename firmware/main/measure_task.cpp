@@ -110,6 +110,9 @@ static void measure_channel(int n, uint8_t type, const core::CjChoice& cjc) {
     ChannelLive& c = g_live.ch[n];
     c.cj_src = cjc.src;
     c.cj_missing = false;
+    // The cold-junction temperature in use: known before the conversion for U7/U8 and probes
+    // (shown even while the thermocouple reads OPEN); the chip's own sensor only after one.
+    c.cj_c = cjc.src == core::CjSource::Internal ? cjr : cj;
     g_live.tc_ok = ok && conv != Conv::Timeout;
     const bool good = ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE));
     if (!good && c.valid && c.misses + 1 < kTcMissesToReport) {
@@ -119,7 +122,6 @@ static void measure_channel(int n, uint8_t type, const core::CjChoice& cjc) {
     c.misses = 0;
     c.no_drdy = ok && conv == Conv::Timeout;
     c.fault = ok && conv != Conv::Timeout ? sr : 0;
-    c.cj_c = cjr;  // NaN without a result
     if (good) {
         c.temp_c = tc;
         c.t_ms = now_ms();
@@ -178,6 +180,20 @@ static ds18b20_device_handle_t s_dev[kOwMax];
 // and without this one CRC error would be NO CJ and stop the heater (no fallback).
 constexpr uint32_t kOwHoldMs = 10000;
 static int s_ndev = 0;
+
+// Failed reads per sensor since boot, kept by ROM so they survive rescans.
+static uint64_t s_fail_rom[2 * kOwMax];
+static uint32_t s_fail_n[2 * kOwMax];
+static uint32_t count_fail(uint64_t rom, bool failed) {
+    int free_slot = -1;
+    for (int i = 0; i < 2 * kOwMax; ++i) {
+        if (s_fail_rom[i] == rom) return s_fail_n[i] += failed ? 1 : 0;
+        if (free_slot < 0 && s_fail_rom[i] == 0) free_slot = i;
+    }
+    if (free_slot < 0) return failed ? 1 : 0;
+    s_fail_rom[free_slot] = rom;
+    return s_fail_n[free_slot] = failed ? 1 : 0;
+}
 
 static void ow_scan() {
     for (int i = 0; i < s_ndev; ++i) ds18b20_del_device(s_dev[i]);
@@ -241,6 +257,8 @@ static void ow_task(void*) {
                 read_failed = true;
             }
         }
+        uint32_t fails[kOwMax];
+        for (int i = 0; i < s_ndev; ++i) fails[i] = count_fail(s[i].rom, !s[i].ok);
         Guard g;
         for (int i = 0; i < s_ndev; ++i) {
             if (s[i].ok) continue;
@@ -253,6 +271,7 @@ static void ow_task(void*) {
         float top = NAN, bottom = NAN, sum = 0;
         int nboard = 0, nsum = 0;
         for (int i = 0; i < s_ndev; ++i) {
+            s[i].fails = fails[i];  // also over a held reading
             g_live.ow[i] = s[i];
             bool probe = false;  // assigned to a channel: an external probe, not U7/U8
             for (const ChannelCfg& cc : g_cfg.ch) probe |= cc.cj_ref == s[i].rom;

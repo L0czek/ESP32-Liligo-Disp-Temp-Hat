@@ -1,6 +1,7 @@
 #include "screens.h"
 
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 
@@ -129,7 +130,7 @@ void draw_channel(Framebuffer& fb, const SystemView& s, const ChannelView& c, in
         fb.text(0, 56, buf);
     } else if (!editing) {
         // The link to the rest of this heater's settings (type, max, cold junction).
-        text_center(fb, 56, "CON:settings");
+        text_center(fb, 56, "CON:diag hold:menu");
     }
     if (std::isnan(c.cj_c))
         std::snprintf(buf, sizeof buf, "P %3.0fW  CJ int", c.power_w);
@@ -216,7 +217,7 @@ void draw_plate(Framebuffer& fb, const PlateView& p) {
         fb.fill(5, 48, static_cast<int>(118 * f), 4);
     }
     // "hold" = keep the knob pressed (0.8 s): the settings menu.
-    text_center(fb, 56, p.heating ? "push:stop  CON:menu" : "push:start CON:menu");
+    text_center(fb, 56, p.heating ? "push:stop  CON:diag" : "push:start CON:diag");
 }
 
 void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int field, bool editing) {
@@ -255,7 +256,7 @@ void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int fiel
     if (g.enabled == 0)
         fb.text(0, 56, "no channel enabled");
     else
-        fb.text(0, 56, "BACK:list CON:menu");
+        fb.text(0, 56, "BACK:list CON:diag");
 }
 
 void draw_stop(Framebuffer& fb) {
@@ -283,6 +284,102 @@ void draw_dialog(Framebuffer& fb, const char* title, const char* line1, const ch
 
 void draw_alarm(Framebuffer& fb, const char* title, const char* line1, const char* line2) {
     draw_dialog(fb, title, line1, line2, "any key: OK");
+}
+
+// ------------------------------------------------------------------ diagnostics
+namespace {
+constexpr int kDiagRows = 7;
+
+// A line, cut to the 23 characters the line buffers hold (the panel shows 21).
+void line(char* out, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+void line(char* out, const char* fmt, ...) {
+    char b[64];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    size_t k = 0;
+    for (; b[k] && k < 23; ++k) out[k] = b[k];
+    out[k] = 0;
+}
+
+int pages_of(int n) { return n <= 0 ? 1 : (n + kDiagRows - 1) / kDiagRows; }
+
+void temp5(char* b, size_t n, float c) {
+    if (std::isnan(c))
+        std::snprintf(b, n, "   --");
+    else if (std::fabs(c) >= 999.5f)
+        std::snprintf(b, n, "%5.0f", c);
+    else
+        std::snprintf(b, n, "%5.1f", c);
+}
+
+void temp4(char* b, size_t n, float c) {
+    if (std::isnan(c))
+        std::snprintf(b, n, "  --");
+    else
+        std::snprintf(b, n, "%4.1f", c);
+}
+}  // namespace
+
+int diag_page_count(const DiagView& v) { return pages_of(v.nsensors) + pages_of(v.nch) + 1; }
+
+int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]) {
+    const int ps = pages_of(v.nsensors), pc = pages_of(v.nch);
+    int n = 0;
+    if (p < ps) {
+        line(title, "1-Wire: %d found", v.nsensors);
+        for (int i = p * kDiagRows; i < v.nsensors && n < kDiagRows; ++i, ++n) {
+            const DiagSensor& s = v.s[i];
+            char t[8], st[8];
+            temp5(t, sizeof t, s.c);
+            if (s.fails)
+                std::snprintf(st, sizeof st, "e%u", static_cast<unsigned>(s.fails > 999 ? 999 : s.fails));
+            else
+                std::snprintf(st, sizeof st, "ok");
+            line(lines[n], "%-6.6s %s %-3.3s %s", s.id, t, s.role, st);
+        }
+        if (!v.nsensors) line(lines[n++], "no DS18B20 found");
+        return n;
+    }
+    p -= ps;
+    if (p < pc) {
+        line(title, "Thermocouples");
+        for (int i = p * kDiagRows; i < v.nch && n < kDiagRows; ++i, ++n) {
+            const DiagChannel& c = v.ch[i];
+            char val[12], cj[8];
+            if (c.fault) {
+                std::snprintf(val, sizeof val, "%-7.7s", c.fault);
+            } else {
+                char t[8];
+                temp5(t, sizeof t, c.temp);
+                std::snprintf(val, sizeof val, "%s  ", t);
+            }
+            temp4(cj, sizeof cj, c.cj);
+            line(lines[n], "TC%d %s cj %s%c", c.n, val, cj, c.cj_src);
+        }
+        if (!v.nch) line(lines[n++], "no channel fitted");
+        return n;
+    }
+    line(title, "Power & chips");
+    line(lines[n++], "%4.1fV %5.2fA %4.0fW", v.bus_v, v.amps, v.power_w);
+    line(lines[n++], "INA226 %-4s MAX %s", v.ina ? "ok" : "NO", v.max ? "ok" : "NO");
+    line(lines[n++], "PCF    %-4s OLED %s", v.pcf ? "ok" : "NO", v.oled ? "ok" : "NO");
+    line(lines[n++], "IP %.18s", v.addr);
+    return n;
+}
+
+void draw_diag(Framebuffer& fb, const DiagView& v, int page) {
+    fb.clear();
+    const int pages = diag_page_count(v);
+    page = page < 0 ? 0 : page >= pages ? pages - 1 : page;
+    char title[24], lines[7][24], pg[24];
+    const int n = diag_page(v, page, title, lines);
+    fb.text(1, 0, title);
+    std::snprintf(pg, sizeof pg, "%d/%d", page + 1, pages);
+    text_right(fb, Framebuffer::kW, 0, pg);
+    fb.invert(0, 0, Framebuffer::kW, 8);
+    for (int i = 0; i < n; ++i) fb.text(0, 8 * (i + 1), lines[i]);
 }
 
 }  // namespace gfx
