@@ -412,9 +412,11 @@ Not done yet (next steps):
   console meanwhile.
 - PID control; "Relearn heaters"; window staggering in Auto mode.
 - Pixel shift on the OLED, QR code, Wi-Fi/OTA/MQTT (Phase 7).
-- **Everything hardware-dependent is untested**: no board was available. Expect to fix
-  details at bring-up (SPI mode of the MAX31856, encoder direction and counts per detent,
-  SH1106 column offset, PCF8574 port polarity).
+- Bring-up on the real board is under way (README "This unit"). Tested: every chip
+  answers, thermocouple sweep and faults (channels 0 and 2), cold junction from U7/U8 /
+  internal, front panel (display, encoder, buttons), relays switched from the panel,
+  console, flashing. Not tested yet: channels 1 and 3–7 with a probe, INA226 under load,
+  heaters, shunt calibration.
 
 ## 7. Building and flashing
 
@@ -427,7 +429,12 @@ docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/project -w /project
 ```
 
 Flash through the T-U2T on the T-Relay's USB-C (pass the serial device into the
-container, or flash from the host with esptool):
+container, or flash from the host with esptool). That USB-C socket is not USB: D+/D− carry
+the ESP32's UART, CC carries GPIO0 and SBU carries EN, for LilyGO's T-U2T adapter (USB-serial
+and auto-reset). Any USB-UART works instead on the UART header with RTS → EN and DTR → IO0
+(the usual two-transistor circuit; wired directly it works too, but opening the port then
+resets the board). Flash only the app (`app-flash`, or esptool `write-flash 0x20000
+build/hat_fw.bin`) to keep the settings in NVS.
 
 ```sh
 docker run --rm -it --device=/dev/ttyACM0 -v "$PWD":/project -w /project \
@@ -451,10 +458,13 @@ Heaters **disconnected** (or the 24 V heater feed off) for steps 1–5.
 
 1. Boot log: every chip reports `ok` (PCF8574A, INA226, SH1106, MAX31856, encoder).
    `i2cscan` shows 0x38, 0x3c, 0x40.
-2. `ow`: the two on-board DS18B20 appear. Warm one with a finger, then
-   `cj top <i>` for U7 (top of the terminal row) and `cj bottom <i>` for U8.
+2. `ow`: the two on-board DS18B20 appear. They are on the **bottom** of the hat, U7 next to
+   J2 and U8 next to J9: warm one from below (finger, or a warm object) and watch `ow`,
+   then `cj top <i>` for U7 and `cj bottom <i>` for U8. Until then `board` uses their mean.
 3. `ch 0 on`, a thermocouple on J2: `status` shows room temperature on channel 0; heat the
-   tip and watch it rise. Repeat per channel; unplug one to see `OPEN`.
+   tip and watch it **rise**. If it falls, the probe is reversed (type K: red is −, the
+   magnetic lead is −); a reversed probe reads `2 × CJ − tip`, plausible at room temperature.
+   Repeat per channel; unplug one to see `OPEN`. Only set `on` for channels with a probe.
 4. Panel: turn the encoder (highlight moves on Home), push opens the channel, BACK
    returns, BACK held 2 s shows STOP, CON twice resumes.
 5. `relay 1 pulse` … `relay 8 pulse`: check that **K1 is the top relay** and the order

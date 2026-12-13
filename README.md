@@ -225,7 +225,8 @@ a reading that is off by degrees with no sign of it.
 
 ## U4 (PCF8574A) port map
 
-Address `0x38` with JP1–JP3 in their default position (A0–A2 to GND).
+Address `0x38` with JP1–JP3 in their default position (A0–A2 to GND); `0x20` if a plain
+PCF8574 is fitted instead (it is on this unit, see "This unit").
 
 | Port | Signal | Direction |
 |---|---|---|
@@ -565,3 +566,60 @@ Other things to know:
   saves it: KiCad silently re-nets a track that touches copper of another net. Remove old
   tracks before moving the parts they end on.
 - ERC is clean (0 violations). VCC, VAA and GND each carry a `PWR_FLAG` because power comes in through J1.
+
+## This unit
+
+There is essentially one of these boards. What was found and set during its bring-up
+(2026-12-13), so it does not have to be found again.
+
+**Settings that live in NVS.** They are lost whenever the firmware's settings version
+changes (the board starts from defaults); set them again from the console.
+
+| Setting | Value | Command |
+|---|---|---|
+| U7 (top, under the hat next to J2) | DS18B20 ROM `a7000011755a0328` | `cj top <index of it in 'ow'>` |
+| U8 (bottom, under the hat next to J9) | DS18B20 ROM `bf00001175544928` | `cj bottom <index>` |
+
+**Parts as fitted**
+
+- U4 answers at **0x20**: it is a PCF8574, not the PCF8574A from the BOM (0x38). Same chip
+  otherwise; the firmware accepts both.
+- Every chip on the hat answers: expander, INA226, SH1106, MAX31856, U7 and U8.
+
+**Measured**
+
+- MAX31856, one-shot, 50 Hz filter, CJ written by the host: /DRDY after 184 ms with a
+  thermocouple connected. With an input empty, OPEN appears after about 22 ms and the
+  conversion never finishes (see `measure_task.cpp`).
+- Thermocouples on the desk read 20–21 °C with U7/U8 at about 23.5 °C: the board runs a few
+  degrees above the room.
+- U7 and U8 at idle, relays off: 1–2.7 °C apart, U7 (top) warmer. The MAX31856's internal
+  sensor reads within 0.2–0.6 °C of their mean.
+
+**Heater wiring (ZD-937, 4 wires each)**
+
+| Wire | Goes to |
+|---|---|
+| Blue | TC+ (thermocouple terminal +) |
+| Red | TC− (thermocouple terminal −) |
+| White, white | Heater element (relay and 24 V, either way round) |
+
+**Mistakes made once**
+
+- Both probes were first connected with reversed polarity. On type K the red lead is −,
+  the magnetic lead (alumel) is −; on these heaters blue is + and red is − (table above). A reversed probe gives no error: it reads
+  `2 × CJ − tip`, which looks plausible near room temperature and climbs as the board warms.
+- Warming "U7 with a finger" from above does nothing: U7 and U8 are on the bottom side.
+
+**Programming setup**
+
+An Adafruit FT232H breakout (UART mode) on the T-Relay's UART header: D0 TX → ESP32 RX,
+D1 RX ← ESP32 TX, **D2 (RTS) → EN**, **D4 (DTR) → IO0**, wired directly. Flashing is then
+hands-off (esptool's default reset). Without the usual two transistors, Linux asserting
+DTR/RTS whenever the port is opened resets the board, so a terminal that opens the port
+restarts it. See firmware/README.md "Building and flashing".
+
+**Tested:** the front panel (display, encoder, push, CONFIRM, BACK) and all relays,
+switched from the panel. **Not tested yet:** thermocouples on channels 1 and 3–7 (one probe
+moved through every terminal, once the final assembly is wired), the INA226 with 24 V on
+J11, heaters, shunt calibration.

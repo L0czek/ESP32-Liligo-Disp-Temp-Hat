@@ -217,7 +217,7 @@ static int cmd_ow(int, char**) {
 static int cmd_cj(int argc, char** argv) {
     if (argc < 3) {
         std::printf("cj top|bottom <index from 'ow'>   cj clear\n"
-                    "  warm one on-board sensor with a finger and watch 'ow' to tell U7 from U8\n");
+                    "  U7/U8 are under the hat, next to J2/J9: warm one and watch 'ow' to tell them apart\n");
         if (argc == 2 && !std::strcmp(argv[1], "clear")) {
             Guard g;
             g_cfg.cj_top_rom = g_cfg.cj_bottom_rom = 0;
