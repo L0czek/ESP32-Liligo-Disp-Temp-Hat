@@ -79,9 +79,11 @@ static void control(uint32_t now) {
         bool desired = false;
 
         if (active) {
-            if (c.fault || c.no_drdy) {
+            if (c.fault || c.no_drdy || c.cj_missing) {
                 trip(n, "Thermocouple fault",
-                     c.no_drdy ? "Converter no answer" : core::max31856::fault_text(c.fault));
+                     c.cj_missing ? "Cold junction missing"
+                     : c.no_drdy  ? "Converter no answer"
+                                  : core::max31856::fault_text(c.fault));
             } else if (stale) {
                 trip(n, "No reading", "Reading stale");
             } else if (c.temp_c > cc.max_c) {

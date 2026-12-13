@@ -15,6 +15,7 @@ namespace app {
 
 using gfx::Mode;
 constexpr int kN = board::kChannels;
+constexpr int kOwMax = 12;  // DS18B20s on the bus: U7 + U8 + a probe per channel, + spare
 
 // ------------------------------------------------------------------ settings (NVS)
 struct ChannelCfg {
@@ -24,6 +25,7 @@ struct ChannelCfg {
     float max_c = 350.0f;      // hard limit: alarm + heater off
     float hyst_c = 2.0f;       // on/off control band below the setpoint
     uint8_t manual_pct = 0;    // duty in Manual mode
+    uint64_t cj_ref = core::kCjBoard;  // cold-junction reference: board, internal or a ROM
 };
 
 struct Settings {
@@ -50,7 +52,9 @@ struct Settings {
 struct ChannelLive {
     // measurement
     float temp_c = NAN;
-    float cj_c = NAN;       // CJ used (NaN = MAX31856 internal sensor)
+    float cj_c = NAN;       // CJ used: the MAX31856's CJ register (written, or measured)
+    core::CjSource cj_src = core::CjSource::Board;
+    bool cj_missing = false;   // the configured reference has no reading: not measured
     uint8_t fault = 0;      // MAX31856 SR
     bool no_drdy = false;
     uint32_t t_ms = 0;      // time of the last good reading
@@ -78,6 +82,7 @@ struct OwSensor {
     uint64_t rom = 0;
     float c = NAN;
     bool ok = false;
+    uint32_t t_ms = 0;  // time of the reading in c
 };
 
 struct Live {
@@ -89,13 +94,20 @@ struct Live {
     bool pcf_ok = false;
     bool stop = false;
     bool service = false;  // service mode: heaters switched by hand, automatic control off
-    OwSensor ow[8];
+    OwSensor ow[kOwMax];
     int ow_count = 0;
     float cj_top = NAN, cj_bottom = NAN;
     float cold_w[kN] = {}, hot_w[kN] = {};
     bool learned_dirty = false;
     int alarms_unacked = 0;
 };
+
+// Worst problem with a channel's last measurement, or nullptr.
+inline const char* channel_fault(const ChannelLive& c) {
+    if (c.cj_missing) return "NO CJ";
+    if (c.no_drdy) return "NO ADC";
+    return core::max31856::fault_text(c.fault);
+}
 
 extern Settings g_cfg;
 extern Live g_live;

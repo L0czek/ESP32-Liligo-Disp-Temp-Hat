@@ -1,5 +1,6 @@
 // Serial console (115200 baud through the T-U2T): bring-up and settings until the
 // panel menu exists. Type "help" for the list.
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,21 @@ static const char* mode_name(Mode m) {
     return m == Mode::Auto ? "AUTO" : m == Mode::Manual ? "MAN" : "OFF";
 }
 
+// "24.1b": value and source (b = U7/U8, p = probe, i = MAX31856 internal); "---" = the
+// reference has no reading (NO CJ); "-" = not measured (channel off).
+static const char* cj_text(const ChannelLive& c, char* buf, size_t len) {
+    const char src = c.cj_src == core::CjSource::Probe      ? 'p'
+                     : c.cj_src == core::CjSource::Internal ? 'i'
+                                                            : 'b';
+    if (c.cj_missing)
+        std::snprintf(buf, len, "  ---%c", src);
+    else if (std::isnan(c.cj_c))
+        std::snprintf(buf, len, "     -");
+    else
+        std::snprintf(buf, len, "%5.1f%c", c.cj_c, src);
+    return buf;
+}
+
 // ------------------------------------------------------------------ status
 static int cmd_status(int, char**) {
     Guard g;
@@ -29,16 +45,18 @@ static int cmd_status(int, char**) {
     std::printf("CJ top %.2f  bottom %.2f  (1-Wire sensors: %d)\n", g_live.cj_top,
                 g_live.cj_bottom, g_live.ow_count);
     std::printf("ch en type   temp     cj  set  max mode relay queue fault\n");
+    char cjb[12];
     for (int n = 0; n < kN; ++n) {
         const ChannelLive& c = g_live.ch[n];
         const ChannelCfg& cc = g_cfg.ch[n];
-        const char* f = c.no_drdy ? "NO DRDY" : core::max31856::fault_text(c.fault);
-        std::printf("%d  %s  %c  %7.2f %6.2f %4.0f %4.0f %-4s K%d:%s %5d %s%s\n", n,
+        const char* f = channel_fault(c);
+        std::printf("%d  %s  %c  %7.2f %6s %4.0f %4.0f %-4s K%d:%s %5d %s%s\n", n,
                     cc.enabled ? "y" : "-", "BEJKNRST"[cc.tc_type & 7],
-                    c.valid ? c.temp_c : NAN, c.cj_c, cc.setpoint_c, cc.max_c, mode_name(c.mode),
+                    c.valid ? c.temp_c : NAN, cj_text(c, cjb, sizeof cjb), cc.setpoint_c, cc.max_c, mode_name(c.mode),
                     n + 1, c.relay_on ? "ON " : "off", c.queue_pos, f ? f : "",
                     c.alarm_unacked ? " [alarm]" : "");
     }
+    std::printf("cj: b = U7/U8, p = probe, i = MAX31856 internal; --- = no reading (NO CJ)\n");
     return 0;
 }
 
@@ -53,7 +71,11 @@ static int cmd_i2cscan(int, char**) {
 static int cmd_ch(int argc, char** argv) {
     if (argc < 3) {
         std::printf("ch <0-7> on|off|auto|man|stop|set <C>|max <C>|hyst <C>|pct <0-100>|type <B|E|J|K|N|R|S|T>\n"
-                    "  on/off = channel fitted (enabled) or not; auto/man/stop = heating mode\n");
+                    "         |cj board|internal|<index from 'ow'>\n"
+                    "  on/off = channel fitted (enabled) or not; auto/man/stop = heating mode\n"
+                    "  cj = cold-junction reference: board = U7/U8 along the row, internal =\n"
+                    "       MAX31856 sensor, index = that DS18B20 probe (J12). If it has no\n"
+                    "       reading the channel reports NO CJ and does not heat.\n");
         return 1;
     }
     const int n = std::atoi(argv[1]);
@@ -90,6 +112,21 @@ static int cmd_ch(int argc, char** argv) {
             const char* p = std::strchr("BEJKNRST", argv[3][0]);
             if (!p || !argv[3][0]) return 1;
             c.tc_type = static_cast<uint8_t>(p - "BEJKNRST");
+        } else if (!std::strcmp(what, "cj") && argc > 3) {
+            if (!std::strcmp(argv[3], "board")) {
+                c.cj_ref = core::kCjBoard;
+            } else if (!std::strcmp(argv[3], "internal")) {
+                c.cj_ref = core::kCjInternal;
+            } else {
+                const int i = std::atoi(argv[3]);
+                if (i < 0 || i >= g_live.ow_count || !std::isdigit(argv[3][0])) return 1;
+                const uint64_t rom = g_live.ow[i].rom;
+                if (rom == g_cfg.cj_top_rom || rom == g_cfg.cj_bottom_rom) {
+                    std::printf("that is U7/U8; use 'cj board' for the on-board sensors\n");
+                    return 1;
+                }
+                c.cj_ref = rom;
+            }
         } else
             return 1;
     }
@@ -164,7 +201,14 @@ static int cmd_ow(int, char**) {
         const char* role = s.rom == g_cfg.cj_top_rom      ? " (CJ top, U7)"
                            : s.rom == g_cfg.cj_bottom_rom ? " (CJ bottom, U8)"
                                                           : "";
-        std::printf("%d  %016llx  %7.3f C%s\n", i, static_cast<unsigned long long>(s.rom), s.c, role);
+        std::printf("%d  %016llx  %7.3f C%s", i, static_cast<unsigned long long>(s.rom), s.c, role);
+        bool first = true;
+        for (int n = 0; n < kN; ++n) {
+            if (g_cfg.ch[n].cj_ref != s.rom) continue;
+            std::printf(first ? " (CJ probe for ch %d" : ",%d", n);
+            first = false;
+        }
+        std::printf(first ? "\n" : ")\n");
     }
     if (!g_live.ow_count) std::printf("no DS18B20 found\n");
     return 0;
@@ -185,6 +229,11 @@ static int cmd_cj(int argc, char** argv) {
     {
         Guard g;
         if (i < 0 || i >= g_live.ow_count) return 1;
+        for (int n = 0; n < kN; ++n) {
+            if (g_cfg.ch[n].cj_ref != g_live.ow[i].rom) continue;
+            std::printf("that sensor is channel %d's cold-junction probe ('ch %d cj ...')\n", n, n);
+            return 1;
+        }
         if (!std::strcmp(argv[1], "top"))
             g_cfg.cj_top_rom = g_live.ow[i].rom;
         else if (!std::strcmp(argv[1], "bottom"))

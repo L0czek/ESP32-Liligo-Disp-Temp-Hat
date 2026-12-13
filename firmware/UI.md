@@ -239,7 +239,8 @@ Menu tree:
     budget (read-only), start interval (2 s), assumed cold power for unlearned heaters
     (240 W), surge factor (2.0).
 - **Sensors**
-  - Cold junction: auto / DS18B20 / internal; U7 and U8 status and temperature.
+  - Cold junction per channel: board (U7/U8) / a J12 probe / internal; U7 and U8 status
+    and temperature. No fallback: a missing reference shows NO CJ.
   - 1-Wire scan: lists ROM IDs found on J12 and on board; assign which is U7 (row top)
     and U8 (row bottom); external probes shown with their temperature.
   - Current sensor: live shunt voltage, current, bus voltage; "Calibrate gain" (enter the

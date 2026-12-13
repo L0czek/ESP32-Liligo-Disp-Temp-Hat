@@ -63,7 +63,8 @@ static Conv wait_conversion(bool early_empty, uint8_t* sr) {
     return open_or_ovuv(sr) ? Conv::Empty : Conv::Timeout;
 }
 
-static void measure_channel(int n, uint8_t type, float cj) {
+static void measure_channel(int n, uint8_t type, const core::CjChoice& cjc) {
+    const float cj = cjc.c;
     bool ok = g_pcf.select_channel(n) == ESP_OK;
     vTaskDelay(pdMS_TO_TICKS(board::kMuxSettleMs) + 1);  // >= 2 ms input settling
     Conv conv = Conv::Timeout;
@@ -104,7 +105,9 @@ static void measure_channel(int n, uint8_t type, float cj) {
     ChannelLive& c = g_live.ch[n];
     c.no_drdy = ok && conv == Conv::Timeout;
     c.fault = ok && conv != Conv::Timeout ? sr : 0;
-    c.cj_c = std::isnan(cj) ? NAN : cjr;
+    c.cj_c = cjr;  // NaN without a result
+    c.cj_src = cjc.src;
+    c.cj_missing = false;
     g_live.tc_ok = ok && conv != Conv::Timeout;
     if (ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE))) {
         c.temp_c = tc;
@@ -126,22 +129,29 @@ static void tc_task(void*) {
             esp_task_wdt_reset();
             bool en;
             uint8_t type;
-            float top, bottom;
+            core::CjChoice cj;
             {
                 Guard g;
                 en = g_cfg.ch[n].enabled || g_live.service;
                 type = g_cfg.ch[n].tc_type;
-                top = g_live.cj_top;
-                bottom = g_live.cj_bottom;
+                const uint64_t ref = g_cfg.ch[n].cj_ref;
+                float probe = NAN;
+                for (int i = 0; i < g_live.ow_count; ++i)
+                    if (g_live.ow[i].rom == ref && g_live.ow[i].ok) probe = g_live.ow[i].c;
+                cj = core::choose_cj(n, ref, g_live.cj_top, g_live.cj_bottom, probe);
             }
-            if (!en) {
+            if (!en || !cj.ok) {
                 Guard g;
-                g_live.ch[n].valid = false;
-                g_live.ch[n].temp_c = NAN;
+                ChannelLive& c = g_live.ch[n];
+                c.valid = false;
+                c.temp_c = NAN;
+                c.cj_c = NAN;
+                c.cj_src = cj.src;
+                c.cj_missing = en;  // control trips on it like on a thermocouple fault
                 continue;
             }
             any = true;
-            measure_channel(n, type, core::cold_junction_at(n, top, bottom));
+            measure_channel(n, type, cj);
         }
         if (!any) {
             g_pcf.mux_off();
@@ -152,7 +162,10 @@ static void tc_task(void*) {
 
 // ------------------------------------------------------------------ 1-Wire
 static onewire_bus_handle_t s_bus = nullptr;
-static ds18b20_device_handle_t s_dev[8];
+static ds18b20_device_handle_t s_dev[kOwMax];
+// A failed read keeps the sensor's last good value this long. A cold junction moves slowly,
+// and without this one CRC error would be NO CJ and stop the heater (no fallback).
+constexpr uint32_t kOwHoldMs = 10000;
 static int s_ndev = 0;
 
 static void ow_scan() {
@@ -161,7 +174,7 @@ static void ow_scan() {
     onewire_device_iter_handle_t it = nullptr;
     if (onewire_new_device_iter(s_bus, &it) != ESP_OK) return;
     onewire_device_t dev;
-    while (s_ndev < 8 && onewire_device_iter_get_next(it, &dev) == ESP_OK) {
+    while (s_ndev < kOwMax && onewire_device_iter_get_next(it, &dev) == ESP_OK) {
         ds18b20_config_t cfg = {};
         if (ds18b20_new_device_from_enumeration(&dev, &cfg, &s_dev[s_ndev]) == ESP_OK) {
             ds18b20_set_resolution(s_dev[s_ndev], DS18B20_RESOLUTION_12B);
@@ -185,9 +198,13 @@ static void ow_task(void*) {
     esp_task_wdt_add(nullptr);
     ow_scan();
     uint32_t last_scan = now_ms();
+    bool read_failed = false;
     while (true) {
         esp_task_wdt_reset();
-        if (s_ndev == 0 && now_ms() - last_scan > 30000) {  // J12 probe plugged in later
+        // Probes on J12 come and go: rescan every 30 s, and soon after a failed read
+        // (unplugged probe) so its channels fall back and a replacement is found.
+        const uint32_t since = now_ms() - last_scan;
+        if (since > 30000 || (read_failed && since > 5000)) {
             ow_scan();
             last_scan = now_ms();
         }
@@ -200,29 +217,45 @@ static void ow_task(void*) {
         }
         ds18b20_trigger_temperature_conversion_for_all(s_bus);  // blocks ~800 ms
         esp_task_wdt_reset();
-        OwSensor s[8];
+        OwSensor s[kOwMax];
+        read_failed = false;
         for (int i = 0; i < s_ndev; ++i) {
             onewire_device_address_t a = 0;
             ds18b20_get_device_address(s_dev[i], &a);
             s[i].rom = a;
             s[i].ok = ds18b20_get_temperature(s_dev[i], &s[i].c) == ESP_OK;
-            if (!s[i].ok) s[i].c = NAN;
+            s[i].t_ms = now_ms();
+            if (!s[i].ok) {
+                s[i].c = NAN;
+                read_failed = true;
+            }
         }
         Guard g;
+        for (int i = 0; i < s_ndev; ++i) {
+            if (s[i].ok) continue;
+            for (int j = 0; j < g_live.ow_count; ++j) {
+                const OwSensor& prev = g_live.ow[j];
+                if (prev.rom == s[i].rom && prev.ok && now_ms() - prev.t_ms < kOwHoldMs) s[i] = prev;
+            }
+        }
         g_live.ow_count = s_ndev;
         float top = NAN, bottom = NAN, sum = 0;
-        int nsum = 0;
+        int nboard = 0, nsum = 0;
         for (int i = 0; i < s_ndev; ++i) {
             g_live.ow[i] = s[i];
+            bool probe = false;  // assigned to a channel: an external probe, not U7/U8
+            for (const ChannelCfg& cc : g_cfg.ch) probe |= cc.cj_ref == s[i].rom;
+            if (probe) continue;
+            ++nboard;
             if (!s[i].ok) continue;
             if (s[i].rom == g_cfg.cj_top_rom) top = s[i].c;
             if (s[i].rom == g_cfg.cj_bottom_rom) bottom = s[i].c;
             sum += s[i].c;
             ++nsum;
         }
-        // Unassigned: with exactly two sensors (U7 + U8, no J12 probes) use their mean
-        // for the whole row until "cj top/bottom" is set from the console.
-        if (g_cfg.cj_top_rom == 0 && g_cfg.cj_bottom_rom == 0 && nsum == 2 && s_ndev == 2)
+        // U7/U8 not told apart yet ("cj top/bottom"): if exactly two sensors are not
+        // assigned as probes, they are U7 and U8; use their mean for the whole row.
+        if (g_cfg.cj_top_rom == 0 && g_cfg.cj_bottom_rom == 0 && nboard == 2 && nsum == 2)
             top = bottom = sum / 2;
         g_live.cj_top = top;
         g_live.cj_bottom = bottom;

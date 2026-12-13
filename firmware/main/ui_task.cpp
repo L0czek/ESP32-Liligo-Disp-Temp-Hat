@@ -281,13 +281,13 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
         gfx::ChannelView& v = ch[n];
         v.enabled = cc.enabled;
         v.temp_c = c.valid ? c.temp_c : NAN;
-        v.fault = c.no_drdy ? "NO ADC" : core::max31856::fault_text(c.fault);
+        v.fault = channel_fault(c);
         v.setpoint_c = cc.setpoint_c;
         v.mode = c.mode;
         v.relay_on = c.relay_on;
         v.queue_pos = c.queue_pos;
         v.power_w = c.power_w;
-        v.cj_c = c.cj_c;
+        v.cj_c = c.cj_src == core::CjSource::Internal ? NAN : c.cj_c;  // panel: "CJ int"
         v.duty_pct = c.mode == Mode::Manual ? cc.manual_pct : static_cast<int>(c.duty_avg * 100 + 0.5f);
         v.alarm_unacked = c.alarm_unacked;
         v.service_on = c.service_on;

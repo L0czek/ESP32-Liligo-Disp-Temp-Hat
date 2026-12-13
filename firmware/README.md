@@ -84,7 +84,7 @@ Toolchain notes:
 | I²C | SDA IO27, SCL IO23 | 400 kHz. Devices: PCF8574A `0x38`, INA226 `0x40`, SH1106 `0x3C`. |
 | PCF8574A | P0–P2 mux address, P3 mux enable (low = on), P4 CONFIRM, P5 BACK, P6 DRDY, P7 FAULT | Quasi-bidirectional: **every write must keep P4–P7 high**, or the inputs are lost. |
 | Expander interrupt | IO26 (R3 pull-up) | Falls on any input change (buttons, DRDY, FAULT). Read the port to clear. |
-| 1-Wire | IO22 | U7, U8 (cold-junction, on board) + external probes on J12. |
+| 1-Wire | IO22 | U7, U8 (cold-junction, on board) + external cold-junction probes on J12. |
 | Encoder A/B | IO34, IO35 | Input-only, pull-ups on the panel. Use PCNT. |
 | Encoder push | IO39 | Input-only. **Poll with ≥1 ms debounce, no edge IRQ** (ESP32 IO36/39 erratum). |
 | Free | IO36 | ADC1, input-only. Unused. |
@@ -156,9 +156,20 @@ FreeRTOS tasks, each registered with the task watchdog:
 In parallel: DS18B20 conversion every ~2 s (750 ms at 12 bit, non-blocking), INA226 every
 cycle (averaging set in its config register).
 
-Cold junction: U7 at one end of the terminal row, U8 at the other. CJ for channel n =
-linear interpolation along the row by terminal position. If U7/U8 are not fitted or
-fail, fall back to the MAX31856's internal sensor and mark readings "CJ internal".
+Cold junction, per channel (`ch <n> cj board|internal|<probe>`):
+
+- `board` (default): U7 at one end of the terminal row, U8 at the other; CJ for channel n
+  = linear interpolation along the row by terminal position. Needs both. Until they are
+  told apart (`cj top|bottom`), the mean of the two is used, which only works while they
+  are the only DS18B20s not assigned as probes.
+- a J12 probe, by ROM ID: its temperature as it is. One probe may serve several channels.
+- `internal`: the MAX31856's own sensor (for a board without U7/U8).
+
+No fallback: if the chosen reference has no reading, the channel reports NO CJ, has no
+temperature, and control trips it like any thermocouple fault. A single failed DS18B20
+read is not "no reading": the last good value is kept for 10 s. The bus is rescanned every
+30 s, and 5 s after a failed read, so probes can be plugged in and out while running (an
+unplugged probe drops out at that rescan).
 
 INA226 calibration: shunt 1 mΩ, Current_LSB = 1 mA → CAL = 0.00512 / (0.001 A × 0.001 Ω)
 = 5120. Store a gain correction factor in NVS (the TME two-terminal shunt reads a few
@@ -380,7 +391,9 @@ Done:
   test with simulated ZD-937 heaters: a cold start of all eight peaks at the budget and
   never above it.
 - Thermocouple sweep through the muxes (2 ms settle, one-shot, /DRDY via the PCF8574,
-  fault register), CJ from U7/U8 interpolated along the row, internal CJ as fallback.
+  fault register). An empty input reports OPEN without upsetting the other channels.
+  Cold-junction reference per channel (U7/U8 interpolated, a J12 probe, or internal), NO CJ
+  error instead of a fallback.
 - Safety: TC fault, stale reading (5 s), over max temperature, runaway, STOP, task
   watchdog (3 s), INA226 missing → no heating.
 - **Hotplate main screen**: turn = setpoint for all heaters, push = start/stop,

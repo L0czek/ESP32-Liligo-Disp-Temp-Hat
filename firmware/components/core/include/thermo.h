@@ -73,4 +73,23 @@ const char* fault_text(uint8_t sr);
 // other is used for all channels. Returns NaN if both are missing.
 float cold_junction_at(int channel, float top_c, float bottom_c);
 
+// Cold-junction reference chosen per channel (ChannelCfg::cj_ref): one of these two
+// values, or the ROM of a DS18B20 probe (on J12). A ROM's low byte is the family code
+// (0x28), so it is never 0 or 1.
+constexpr uint64_t kCjBoard = 0;     // U7 and U8, interpolated along the terminal row
+constexpr uint64_t kCjInternal = 1;  // the MAX31856's own sensor (measures the chip)
+
+enum class CjSource : uint8_t { Internal, Board, Probe };
+
+struct CjChoice {
+    float c;       // value to write into the MAX31856; NaN = use its internal sensor
+    CjSource src;
+    bool ok;       // false: the configured reference has no reading -> no measurement
+};
+
+// probe_c: the reading of the DS18B20 that ref names (NaN if missing or failed).
+// No fallback to another reference: a wrong cold junction is a wrong reading, off by
+// several degrees without any sign of it. Board needs both U7 and U8.
+CjChoice choose_cj(int channel, uint64_t ref, float top_c, float bottom_c, float probe_c);
+
 }  // namespace core

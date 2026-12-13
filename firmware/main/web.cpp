@@ -132,12 +132,16 @@ static esp_err_t h_status(httpd_req_t* r) {
         for (int n = 0; n < kN; ++n) {
             const ChannelLive& c = g_live.ch[n];
             const ChannelCfg& cc = g_cfg.ch[n];
-            const char* f = c.no_drdy ? "NO ADC" : core::max31856::fault_text(c.fault);
+            const char* f = channel_fault(c);
             o.add("{\"n\":%d,\"enabled\":%s,", n, cc.enabled ? "true" : "false");
             o.num("temp", c.valid ? c.temp_c : NAN);
             o.num("set", cc.setpoint_c, 0);
             o.num("max", cc.max_c, 0);
             o.num("power_w", c.power_w, 0);
+            o.num("cj", c.cj_c, 2);
+            o.add("\"cj_src\":\"%s\",", c.cj_src == core::CjSource::Probe   ? "probe"
+                                          : c.cj_src == core::CjSource::Board ? "board"
+                                                                              : "internal");
             o.add("\"mode\":\"%s\",\"relay\":%s,\"queue\":%d,\"alarm\":%s,\"fault\":",
                   mode_str(c.mode), c.relay_on ? "true" : "false", c.queue_pos,
                   c.alarm_unacked ? "true" : "false");

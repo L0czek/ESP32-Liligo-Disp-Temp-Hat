@@ -26,4 +26,11 @@ float cold_junction_at(int channel, float top_c, float bottom_c) {
     return top_c + t * (bottom_c - top_c);
 }
 
+CjChoice choose_cj(int channel, uint64_t ref, float top_c, float bottom_c, float probe_c) {
+    if (ref == kCjInternal) return {NAN, CjSource::Internal, true};
+    if (ref != kCjBoard) return {probe_c, CjSource::Probe, !std::isnan(probe_c)};
+    if (std::isnan(top_c) || std::isnan(bottom_c)) return {NAN, CjSource::Board, false};
+    return {cold_junction_at(channel, top_c, bottom_c), CjSource::Board, true};
+}
+
 }  // namespace core

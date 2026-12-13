@@ -21,7 +21,7 @@ inputs, heater current measurement, a 1-Wire port and a connector for a front pa
 | I/O expander | U4 (PCF8574A), U5 (74LVC1G04), JP1–JP3 | Mux address and enable, MAX31856 status, two panel buttons. |
 | Front panel | J10 (1x9 socket) | I²C display, encoder, buttons. The panel plugs in on a right-angle header and lies flat past the hat's lower edge. |
 | Heater current | J11, R6 (shunt), U6 (INA226) | High-side shunt in the +24 V feed, read over I²C. See "Heater current sensing". |
-| 1-Wire | J12 (JST PH 3-pin), R12, U7, U8 | External DS18B20 probes on J12, plus two on-board DS18B20Z (U7, U8) for cold-junction sensing. Recommended; the board works without them, less accurately. |
+| 1-Wire | J12 (JST PH 3-pin), R12, U7, U8 | Cold-junction references: two on-board DS18B20Z (U7, U8) along the terminal row, and external DS18B20 probes on J12. Each channel is set to one of them or to the MAX31856's internal sensor. See "Cold-junction sensing". |
 | Supply | L1, C10–C14 | `VCC` = 3V3 from the T-Relay; `VAA` = analog rail for U2, filtered by ferrite bead L1. |
 
 ## J1: connection to the T-Relay-8
@@ -189,11 +189,23 @@ U7 and U8 are two DS18B20Z on the `ONEWIRE` bus (shared with J12, pulled up by R
 can read them, interpolate along the terminal row and write the result into the MAX31856's
 cold-junction register in place of the internal sensor.
 
+J12 takes external DS18B20 probes on the same bus. They are cold-junction references for
+setups where the thermocouple's cold junction is not at J2–J9: for example, thermocouple
+wire ending at a terminal block away from the board, with copper wire from there to the hat.
+The probe then sits at that terminal block. How this will be built is not settled, so the
+firmware allows anything: each channel uses U7/U8 (default), one J12 probe (one probe may
+serve several channels), or the internal sensor.
+
+A channel whose reference has no reading (probe unplugged, U7 or U8 failed) does not
+fall back to another one: it reports NO CJ and does not heat. A wrong cold junction gives
+a reading that is off by degrees with no sign of it.
+
 - **Fit them (recommended).** U2 is about 28 mm from the terminals, and the terminals sit
   1.3 mm from the relays, which warm up when energised. U2's internal sensor does not see
   that.
-- **The board still works without them.** Leave U7, U8, C16 and C17 unfitted and let the
-  MAX31856 use its internal sensor; nothing else changes, and 1-Wire on J12 is unaffected.
+- **The board still works without them.** Leave U7, U8, C16 and C17 unfitted and set every
+  channel to the MAX31856's internal sensor (`ch <n> cj internal`); nothing else changes,
+  and 1-Wire on J12 is unaffected.
   They are not flagged DNP in the schematic. What it costs:
   - Every channel reads wrong by the temperature difference between U2 and its terminal,
     one for one. Expect a few °C; this has not been measured.

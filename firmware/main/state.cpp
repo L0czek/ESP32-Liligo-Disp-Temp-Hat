@@ -13,7 +13,7 @@
 namespace app {
 
 static const char* TAG = "state";
-constexpr uint32_t kSettingsVersion = 2;
+constexpr uint32_t kSettingsVersion = 3;  // 3: ChannelCfg::cj_ref
 
 Settings g_cfg;
 Live g_live;

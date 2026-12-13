@@ -219,6 +219,23 @@ static void test_cold_junction() {
     CHECK(std::isnan(core::cold_junction_at(3, NAN, NAN)));
 }
 
+static void test_choose_cj() {
+    using core::CjSource;
+    const uint64_t probe = 0xbf00001175544928ull;
+    core::CjChoice c = core::choose_cj(3, core::kCjBoard, 30, 30, NAN);
+    CHECK(c.src == CjSource::Board && c.ok);
+    NEAR(c.c, 30.0f, 1e-6);
+    c = core::choose_cj(3, core::kCjBoard, 30, NAN, 20);  // U8 missing: error, no guess
+    CHECK(c.src == CjSource::Board && !c.ok);
+    c = core::choose_cj(3, core::kCjInternal, NAN, NAN, NAN);
+    CHECK(c.src == CjSource::Internal && c.ok && std::isnan(c.c));
+    c = core::choose_cj(3, probe, 30, 30, 20);
+    CHECK(c.src == CjSource::Probe && c.ok);
+    NEAR(c.c, 20.0f, 1e-6);
+    c = core::choose_cj(3, probe, 30, 30, NAN);  // probe unplugged: error, not U7/U8
+    CHECK(c.src == CjSource::Probe && !c.ok);
+}
+
 int main() {
     std::printf("power manager\n");
     test_cold_start_respects_budget();
@@ -231,6 +248,7 @@ int main() {
     std::printf("thermo\n");
     test_max31856_codec();
     test_cold_junction();
+    test_choose_cj();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return EXIT_FAILURE;
