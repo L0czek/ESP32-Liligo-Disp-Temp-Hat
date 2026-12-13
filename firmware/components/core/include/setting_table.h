@@ -81,6 +81,11 @@ Result set_number(Ref r, Env& e, float v);
 Result set_choice(Ref r, Env& e, int i);
 Result set_text(Ref r, Env& e, const char* text);  // any kind, parsed from console/web text
 
+// One setting as a JSON object for the web page: key, label, group, kind, unit, range,
+// reboot, value (as format), num (Number), choices + index (Choice, Toggle). Returns the
+// length, or -1 if it does not fit in n.
+int to_json(Ref r, const Env& e, char* buf, size_t n);
+
 // Short name of a DS18B20 for lists: 6 hex digits of its serial (ROM bits 8..31).
 void sensor_id(uint64_t rom, char* buf, size_t n);
 // Current gain corrected against a meter; NaN when under 0.5 A flows or the meter shows 0.

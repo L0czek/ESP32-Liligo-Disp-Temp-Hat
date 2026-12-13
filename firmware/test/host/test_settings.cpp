@@ -274,6 +274,25 @@ static void calibration() {
     CHECK(std::isnan(core::calibrated_gain(1.0f, 2.0f, 0.0f)));
 }
 
+static void json_entries() {
+    Fixture f;
+    std::strcpy(f.env.wifi_pass, "a\"b\\c");
+    char b[1024];
+    CHECK(core::to_json(ref("wifi.pass"), f.env, b, sizeof b) > 0);
+    CHECK(std::strstr(b, "\"key\":\"wifi.pass\"") != nullptr);
+    CHECK(std::strstr(b, "\"value\":\"a\\\"b\\\\c\"") != nullptr);
+    CHECK(std::strstr(b, "\"kind\":\"text\"") != nullptr);
+    CHECK(std::strstr(b, "\"reboot\":true") != nullptr);
+    CHECK(b[0] == '{' && b[std::strlen(b) - 1] == '}');
+    CHECK(core::to_json(ref("ch2.max"), f.env, b, sizeof b) > 0);
+    CHECK(std::strstr(b, "\"group\":\"Channels/TC2\"") != nullptr);
+    CHECK(std::strstr(b, "\"num\":350") != nullptr);
+    CHECK(std::strstr(b, "\"min\":0,\"max\":1800,\"step\":1") != nullptr);
+    CHECK(core::to_json(ref("ch2.tc_type"), f.env, b, sizeof b) > 0);
+    CHECK(std::strstr(b, "\"choices\":[\"B\",\"E\",\"J\",\"K\",\"N\",\"R\",\"S\",\"T\"],\"index\":3") != nullptr);
+    CHECK(core::to_json(ref("ch2.tc_type"), f.env, b, 40) < 0);  // does not fit: refused, not cut
+}
+
 int main() {
     std::printf("settings table\n");
     keys_round_trip();
@@ -288,6 +307,7 @@ int main() {
     wifi_text();
     url_decode_cases();
     calibration();
+    json_entries();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return EXIT_FAILURE;

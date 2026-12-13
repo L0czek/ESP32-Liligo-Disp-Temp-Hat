@@ -3,8 +3,11 @@
 //   http://192.168.4.1/          page (main/web/index.html, embedded)
 //   GET  /api/status             JSON snapshot
 //   POST /api/all?set=C | ?mode=auto|off
-//   POST /api/ch?n=N&set=C | &mode=auto|off | &enabled=0|1
+//   POST /api/ch?n=N&set=C | &mode=auto|off
 //   POST /api/stop, /api/resume, /api/ack
+//   GET  /api/settings           every setting of the settings table, with value and range
+//   POST /api/set                form body key=..&value=..  -> {"ok","msg","reboot"}
+//   POST /api/action?name=reset_learned | name=calibrate&amps=A
 // The web page goes through the same commands as the panel and console, so the power
 // manager and all safety rules apply unchanged. Service mode stays panel-only.
 #include <algorithm>
@@ -15,6 +18,7 @@
 #include <cstring>
 
 #include "app.h"
+#include "settings_access.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -158,11 +162,12 @@ static esp_err_t h_status(httpd_req_t* r) {
     return httpd_resp_send(r, buf, static_cast<ssize_t>(o.len));
 }
 
-static esp_err_t reply(httpd_req_t* r, bool ok, const char* msg = nullptr) {
+static esp_err_t reply(httpd_req_t* r, bool ok, const char* msg = nullptr, bool reboot = false) {
     httpd_resp_set_type(r, "application/json");
     if (!ok) httpd_resp_set_status(r, "409 Conflict");
-    char b[96];
-    std::snprintf(b, sizeof b, "{\"ok\":%s,\"msg\":\"%s\"}", ok ? "true" : "false", msg ? msg : "");
+    char b[128];  // messages are the firmware's own: no quotes to escape
+    std::snprintf(b, sizeof b, "{\"ok\":%s,\"msg\":\"%s\",\"reboot\":%s}", ok ? "true" : "false",
+                  msg ? msg : "", reboot ? "true" : "false");
     return httpd_resp_sendstr(r, b);
 }
 
@@ -199,28 +204,75 @@ static esp_err_t h_ch(httpd_req_t* r) {
     const int n = std::atoi(v);
     if (n < 0 || n >= kN) return reply(r, false, "bad n");
     if (q(r, "set", v, sizeof v)) {
-        const float c = std::strtof(v, nullptr);
-        if (!(c >= 0 && c <= 1500)) return reply(r, false, "bad setpoint");
-        {
-            Guard g;
-            g_cfg.ch[n].setpoint_c = std::fmin(c, g_cfg.ch[n].max_c);
-        }
-        settings_save();
-        return reply(r, true);
+        char key[16];
+        std::snprintf(key, sizeof key, "ch%d.setpoint", n);
+        core::Ref ref;
+        core::find(key, &ref);
+        const core::Result res = change_setting([&](core::Env& e) { return core::set_text(ref, e, v); });
+        return reply(r, res.ok, res.msg);
     }
     if (q(r, "mode", v, sizeof v)) {
         const Mode m = !std::strcmp(v, "auto") ? Mode::Auto : Mode::Off;
         const bool ok = set_mode(n, m);
-        return reply(r, ok, ok ? nullptr : "channel disabled, or STOP / service mode");
+        return reply(r, ok, ok ? nullptr : "channel not fitted, or STOP / service mode");
     }
-    if (q(r, "enabled", v, sizeof v)) {
-        {
-            Guard g;
-            g_cfg.ch[n].enabled = v[0] == '1';
-            if (!g_cfg.ch[n].enabled) g_live.ch[n].mode = Mode::Off;
-        }
-        settings_save();
-        return reply(r, true);
+    return reply(r, false, "bad request");
+}
+
+// ------------------------------------------------------------------ settings
+// One JSON object per setting, each built under the lock and sent after it (chunked).
+static esp_err_t h_settings(httpd_req_t* r) {
+    static char buf[1024];  // the HTTP server runs one request at a time
+    httpd_resp_set_type(r, "application/json");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    httpd_resp_send_chunk(r, "[", 1);
+    bool first = true;
+    for (int i = 0; i < core::ref_count(); ++i) {
+        const core::Ref ref = core::ref_at(i);
+        buf[0] = ',';
+        int len = -1;
+        read_settings([&](const core::Env& e) { len = core::to_json(ref, e, buf + 1, sizeof buf - 1); });
+        if (len < 0) continue;  // too long: left out rather than sent broken
+        if (httpd_resp_send_chunk(r, first ? buf + 1 : buf, first ? len : len + 1) != ESP_OK) return ESP_FAIL;
+        first = false;
+    }
+    httpd_resp_send_chunk(r, "]", 1);
+    return httpd_resp_send_chunk(r, nullptr, 0);
+}
+
+static esp_err_t h_set(httpd_req_t* r) {
+    char body[257];
+    if (r->content_len >= sizeof body) return reply(r, false, "too long");
+    int got = 0;
+    while (got < static_cast<int>(r->content_len)) {
+        const int n = httpd_req_recv(r, body + got, r->content_len - got);
+        if (n <= 0) return reply(r, false, "bad request");
+        got += n;
+    }
+    body[got] = 0;
+    char key[40], val[200];
+    if (httpd_query_key_value(body, "key", key, sizeof key) != ESP_OK ||
+        httpd_query_key_value(body, "value", val, sizeof val) != ESP_OK)
+        return reply(r, false, "bad request");
+    core::url_decode(key);
+    core::url_decode(val);
+    core::Ref ref;
+    if (!core::find(key, &ref)) return reply(r, false, "no such setting");
+    const core::Result res = change_setting([&](core::Env& e) { return core::set_text(ref, e, val); });
+    return reply(r, res.ok, res.msg, res.reboot);
+}
+
+static esp_err_t h_action(httpd_req_t* r) {
+    char v[24];
+    if (!q(r, "name", v, sizeof v)) return reply(r, false, "bad request");
+    if (!std::strcmp(v, "reset_learned")) {
+        reset_learned();
+        return reply(r, true, "learned powers cleared");
+    }
+    if (!std::strcmp(v, "calibrate") && q(r, "amps", v, sizeof v)) {
+        char msg[48];
+        const bool ok = calibrate_current(std::strtof(v, nullptr), msg, sizeof msg);
+        return reply(r, ok, msg);
     }
     return reply(r, false, "bad request");
 }
@@ -251,7 +303,7 @@ static void start_http() {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 6144;
     cfg.core_id = 0;  // keep core 1 for the control tasks
-    cfg.max_uri_handlers = 8;
+    cfg.max_uri_handlers = 12;
     httpd_handle_t srv = nullptr;
     if (httpd_start(&srv, &cfg) != ESP_OK) {
         ESP_LOGE(TAG, "HTTP server failed");
@@ -266,6 +318,8 @@ static void start_http() {
         {"/api/all", HTTP_POST, h_all},    {"/api/ch", HTTP_POST, h_ch},
         {"/api/stop", HTTP_POST, h_stop},  {"/api/resume", HTTP_POST, h_resume},
         {"/api/ack", HTTP_POST, h_ack},
+        {"/api/settings", HTTP_GET, h_settings}, {"/api/set", HTTP_POST, h_set},
+        {"/api/action", HTTP_POST, h_action},
     };
     for (const auto& rt : routes) {
         httpd_uri_t u = {};
@@ -280,7 +334,7 @@ static void start_http() {
 void start_web() {
     load_wifi_settings();
     if (!s_on) {
-        ESP_LOGI(TAG, "Wi-Fi off (console: wifi on)");
+        ESP_LOGI(TAG, "Wi-Fi off (menu Network, or console: set wifi.on on)");
         return;
     }
     esp_netif_init();

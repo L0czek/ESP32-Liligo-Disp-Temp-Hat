@@ -8,6 +8,7 @@
   :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
           --on:#d9480f; --ok:#2b8a3e; --warn:#c92a2a; --acc:#1c64d6; }
   * { box-sizing: border-box; }
+  [hidden] { display:none !important; }
   body { margin:0; font:15px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
          background:var(--bg); color:var(--ink); }
   header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
@@ -53,18 +54,33 @@
   .pill.ready { background:var(--ok); color:#fff; }
   .pill.hot { background:var(--warn); color:#fff; }
   summary { cursor:pointer; font-weight:600; margin-bottom:8px; }
+  .tabs { display:flex; gap:4px; }
+  .tabs button { background:transparent; color:#c9cfda; border-color:#3a4252; }
+  .tabs button.on { background:#fff; color:var(--ink); border-color:#fff; }
+  .group > summary { font-size:16px; }
+  .group .group { border:0; padding:4px 0 0 12px; margin:0; }
+  .set { display:grid; grid-template-columns: 11em 1fr; gap:6px 12px; align-items:center;
+         padding:6px 0; border-bottom:1px solid var(--line); }
+  .set:last-child { border-bottom:0; }
+  .set .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .set select, .set input[type=text], .set input[type=password] { font:inherit; padding:6px 8px;
+         border:1px solid var(--line); border-radius:6px; }
+  .note { font-size:13px; color:var(--mute); }
+  .note.err { color:var(--warn); }
 </style>
 </head>
 <body>
 <header>
   <h1>Hotplate</h1>
+  <nav class="tabs"><button id="tabhot" class="on" onclick="show('hot')">Hotplate</button
+    ><button id="tabset" onclick="show('set')">Settings</button></nav>
   <div class="meta">
     <span><b id="pw">–</b> W</span><span><b id="amps">–</b> A</span><span><b id="volts">–</b> V</span>
   </div>
   <button class="stopbtn" onclick="post('/api/stop')">STOP</button>
   <span id="conn">connecting…</span>
 </header>
-<main>
+<main id="hot">
   <div id="stopban" class="banner stop">All heaters OFF (STOP)
     <button onclick="if(confirm('Resume heating?')) post('/api/resume')">Resume</button></div>
   <div id="svcban" class="banner info">Service mode is active on the front panel. Web control is paused.</div>
@@ -90,11 +106,16 @@
   <details class="card">
     <summary>Details: each heater</summary>
     <table>
-      <thead><tr><th>Heater</th><th>Temp</th><th>Setpoint</th><th>State</th><th>Mode</th><th>Fitted</th></tr></thead>
+      <thead><tr><th>Heater</th><th>Temp</th><th>Setpoint</th><th>State</th><th>Mode</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </details>
   <div id="msg"></div>
+</main>
+<main id="set" hidden>
+  <div class="mute">The same settings as the panel menu (hold push) and the console (<code>settings</code>).
+    Changes apply at once unless marked <i>after reboot</i>.</div>
+  <div id="settings">loading…</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -175,8 +196,6 @@ function render(s) {
       <td>${c.mode === 'auto'
         ? `<button onclick="post('/api/ch?n=${c.n}&mode=off')">Stop</button> <span class="mute">auto</span>`
         : `<button ${c.enabled ? '' : 'disabled'} onclick="if(confirm('Heat K${c.n + 1}?')) post('/api/ch?n=${c.n}&mode=auto')">Heat</button>`}</td>
-      <td><input type="checkbox" ${c.enabled ? 'checked' : ''}
-                 onchange="post('/api/ch?n=${c.n}&enabled=' + (this.checked ? 1 : 0))"></td>
     </tr>`).join('');
 }
 
@@ -187,6 +206,130 @@ async function refresh() {
     $('conn').textContent = 'live';
   } catch (e) { $('conn').textContent = 'no connection'; }
 }
+// ---------------------------------------------------------------- settings view
+function show(v) {
+  $('hot').hidden = v !== 'hot';
+  $('set').hidden = v !== 'set';
+  $('tabhot').classList.toggle('on', v === 'hot');
+  $('tabset').classList.toggle('on', v === 'set');
+  if (v === 'set') loadSettings();
+}
+const openGroups = new Set(['Channels']);
+const notes = {};  // key -> [text, isError], shown after the next reload
+
+async function loadSettings() {
+  try {
+    const r = await fetch('/api/settings', { cache: 'no-store' });
+    renderSettings(await r.json());
+  } catch (e) { $('settings').textContent = 'no connection'; }
+}
+
+async function setSetting(key, value) {
+  let j;
+  try {
+    const r = await fetch('/api/set', { method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(value) });
+    j = await r.json();
+  } catch (e) { j = { ok: false, msg: 'no connection' }; }
+  notes[key] = j.ok ? [j.reboot ? 'saved, applies after a reboot' : 'saved', false] : [j.msg || 'refused', true];
+  loadSettings();
+}
+
+async function action(url, key) {
+  let j;
+  try { j = await (await fetch(url, { method: 'POST' })).json(); }
+  catch (e) { j = { ok: false, msg: 'no connection' }; }
+  notes[key] = [j.msg || (j.ok ? 'done' : 'refused'), !j.ok];
+  loadSettings();
+}
+
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) e.append(k);
+  return e;
+};
+
+function group(name, path) {
+  const d = el('details', { className: 'card group' }, el('summary', { textContent: name }));
+  d.open = openGroups.has(path);
+  d.addEventListener('toggle', () => d.open ? openGroups.add(path) : openGroups.delete(path));
+  return d;
+}
+
+function control(s) {
+  const unit = s.unit ? el('span', { className: 'mute', textContent: s.unit === 'C' ? '°C' : s.unit }) : '';
+  switch (s.kind) {
+    case 'number': {
+      const i = el('input', { type: 'number', min: s.min, max: s.max, step: s.step, value: s.num });
+      i.onchange = () => setSetting(s.key, i.value);
+      return [i, unit];
+    }
+    case 'choice': {
+      const sel = el('select');
+      s.choices.forEach((c, n) => sel.append(el('option', { value: n, textContent: c, selected: n === s.index })));
+      sel.onchange = () => setSetting(s.key, s.choices[sel.value].split(' ')[0]);
+      return [sel];
+    }
+    case 'toggle': {
+      const c = el('input', { type: 'checkbox', checked: s.index === 1 });
+      c.onchange = () => setSetting(s.key, c.checked ? 'on' : 'off');
+      return [c];
+    }
+    case 'text': {
+      const t = el('input', { type: 'text', value: s.value, minLength: s.min, maxLength: s.max,
+                              autocomplete: 'off', spellcheck: false });
+      const b = el('button', { textContent: 'Save', onclick: () => setSetting(s.key, t.value) });
+      return [t, b];
+    }
+    default:
+      return [el('b', { textContent: s.value })];
+  }
+}
+
+function row(label, ctl, key) {
+  const n = notes[key];
+  const note = n ? el('span', { className: 'note' + (n[1] ? ' err' : ''), textContent: n[0] }) : '';
+  return el('div', { className: 'set' }, el('div', { textContent: label }),
+            el('div', { className: 'ctl' }, ...ctl, note));
+}
+
+function renderSettings(list) {
+  const root = $('settings');
+  root.replaceChildren();
+  const groups = new Map();  // "Channels" -> Map("TC2" -> [settings]); others -> Map("" -> [...])
+  for (const s of list) {
+    const [g, sub = ''] = s.group.split('/');
+    if (!groups.has(g)) groups.set(g, new Map());
+    const m = groups.get(g);
+    if (!m.has(sub)) m.set(sub, []);
+    m.get(sub).push(s);
+  }
+  for (const [g, subs] of groups) {
+    const gd = group(g, g);
+    for (const [sub, items] of subs) {
+      const box = sub ? group(sub + ' (K' + (+sub.slice(2) + 1) + ')', g + '/' + sub) : gd;
+      for (const s of items)
+        box.append(row(s.label + (s.reboot ? ' *' : ''), control(s), s.key));
+      if (sub) gd.append(box);
+    }
+    if (g === 'Sensors') {
+      const a = el('input', { type: 'number', min: 0, step: 0.01, placeholder: 'meter A' });
+      const b = el('button', { textContent: 'Calibrate',
+        onclick: () => a.value && action('/api/action?name=calibrate&amps=' + encodeURIComponent(a.value), 'cal') });
+      gd.append(row('Calibrate current', [a, el('span', { className: 'mute', textContent: 'A, from a meter, with current flowing' }), b], 'cal'));
+    }
+    if (g === 'Power') {
+      const b = el('button', { textContent: 'Reset learned powers',
+        onclick: () => confirm('Forget every heater\'s learned power?') && action('/api/action?name=reset_learned', 'reset') });
+      gd.append(row('Learned powers', [b], 'reset'));
+    }
+    root.append(gd);
+  }
+  root.append(el('div', { className: 'note', textContent: '* applies after a reboot' }));
+  for (const k in notes) delete notes[k];
+}
+
 refresh();
 setInterval(refresh, 1000);
 </script>

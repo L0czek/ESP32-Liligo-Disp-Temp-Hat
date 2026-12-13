@@ -576,3 +576,115 @@ Result set_text(Ref r, Env& e, const char* text) {
 }
 
 }  // namespace core
+
+namespace core {
+namespace {
+
+struct Json {
+    char* buf;
+    size_t cap, len = 0;
+    bool full = false;
+    void raw(const char* s) {
+        for (; *s; ++s) put(*s);
+    }
+    void put(char c) {
+        if (len + 1 >= cap) {
+            full = true;
+            return;
+        }
+        buf[len++] = c;
+        buf[len] = 0;
+    }
+    void str(const char* s) {
+        put('"');
+        for (; *s; ++s) {
+            const unsigned char c = static_cast<unsigned char>(*s);
+            if (c == '"' || c == '\\') {
+                put('\\');
+                put(*s);
+            } else if (c < 0x20) {
+                char u[8];
+                std::snprintf(u, sizeof u, "\\u%04x", c);
+                raw(u);
+            } else {
+                put(*s);
+            }
+        }
+        put('"');
+    }
+    void field(const char* k) {
+        if (buf[len - 1] != '{') put(',');
+        str(k);
+        put(':');
+    }
+    void num(const char* k, float v) {
+        field(k);
+        char t[24];
+        if (std::isfinite(v))
+            std::snprintf(t, sizeof t, "%g", v);
+        else
+            std::snprintf(t, sizeof t, "null");
+        raw(t);
+    }
+};
+
+const char* kind_name(Kind k) {
+    switch (k) {
+        case Kind::Number: return "number";
+        case Kind::Choice: return "choice";
+        case Kind::Toggle: return "toggle";
+        case Kind::Text: return "text";
+        case Kind::Info: return "info";
+    }
+    return "info";
+}
+
+}  // namespace
+
+int to_json(Ref r, const Env& e, char* buf, size_t n) {
+    if (n < 2) return -1;
+    Json j{buf, n};
+    buf[0] = 0;
+    char t[80];
+    const Info in = info(r);
+    j.put('{');
+    j.field("key");
+    key_of(r, t, sizeof t);
+    j.str(t);
+    j.field("label");
+    j.str(in.label);
+    j.field("group");
+    group_of(r, t, sizeof t);
+    j.str(t);
+    j.field("kind");
+    j.str(kind_name(in.kind));
+    j.field("unit");
+    j.str(in.unit);
+    if (in.kind == Kind::Number || in.kind == Kind::Text) {
+        j.num("min", in.min);
+        j.num("max", in.max);
+        j.num("step", in.step);
+    }
+    j.field("reboot");
+    j.raw(in.reboot ? "true" : "false");
+    j.field("value");
+    format(r, e, t, sizeof t);
+    j.str(t);
+    if (in.kind == Kind::Number) j.num("num", get_number(r, e));
+    if (in.kind == Kind::Choice || in.kind == Kind::Toggle) {
+        j.field("choices");
+        j.put('[');
+        const int cnt = choice_count(r, e);
+        for (int i = 0; i < cnt; ++i) {
+            if (i) j.put(',');
+            choice_text(r, e, i, t, sizeof t);
+            j.str(t);
+        }
+        j.put(']');
+        j.num("index", static_cast<float>(choice_index(r, e)));
+    }
+    j.put('}');
+    return j.full ? -1 : static_cast<int>(j.len);
+}
+
+}  // namespace core
