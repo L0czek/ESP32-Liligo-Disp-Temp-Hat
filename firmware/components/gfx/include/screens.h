@@ -1,0 +1,79 @@
+// Front-panel screens (design: firmware/UI.md). Pure drawing from a view model:
+// no hardware, no globals, so the host renders the same pixels for review.
+#pragma once
+
+#include <cstdint>
+
+#include "framebuffer.h"
+
+namespace gfx {
+
+enum class Mode : uint8_t { Off, Auto, Manual };
+
+struct ChannelView {
+    bool enabled = false;
+    float temp_c = 0;            // NaN = no reading
+    const char* fault = nullptr; // "OPEN", ... or nullptr
+    float setpoint_c = 0;
+    Mode mode = Mode::Off;
+    bool relay_on = false;
+    int queue_pos = 0;           // >0: waiting for the power budget
+    float power_w = 0;           // this heater's present power
+    float cj_c = 0;              // cold-junction temperature used (NaN = internal)
+    int duty_pct = 0;
+    bool alarm_unacked = false;
+    bool service_on = false;     // service mode: switched on by hand (may still be queued)
+};
+
+struct SystemView {
+    float power_w = 0;
+    float amps = 0;
+    float bus_v = 0;
+    float budget_w = 440;
+    int alarms = 0;
+    bool wifi = false;
+    bool clock_valid = false;
+    int hh = 0, mm = 0;
+    uint32_t uptime_s = 0;
+    bool blink = false;          // toggles at 1 Hz
+};
+
+void draw_status_bar(Framebuffer& fb, const SystemView& s);
+void draw_home(Framebuffer& fb, const SystemView& s, const ChannelView ch[8], int selected);
+void draw_channel(Framebuffer& fb, const SystemView& s, const ChannelView& c, int n, int field,
+                  bool editing);
+struct GroupView {
+    int enabled = 0;      // channels enabled
+    int valid = 0;        // with a good reading
+    int heating = 0;      // relays on now
+    float avg_c = 0, min_c = 0, max_c = 0;
+    float setpoint_c = 0; // common setpoint (NaN = channels differ)
+    const char* mode = "OFF";  // "OFF", "AUTO", "MIXED"
+};
+struct PlateView {
+    int enabled = 0;           // heaters fitted
+    int valid = 0;             // probes with a reading
+    float temp_c = 0;          // plate temperature (average of the probes)
+    float max_c = 0;           // hottest probe (for HOT)
+    float setpoint_c = 0;
+    bool setpoint_pending = false;  // being turned, not stored yet
+    bool heating = false;      // switched on
+    bool ready = false;        // heating and within +-3 C of the setpoint
+    bool hot = false;          // surface above 50 C
+    float power_w = 0;
+    bool blink = false;
+};
+// Hotplate main screen: turn = setpoint, push = start / stop.
+void draw_plate(Framebuffer& fb, const PlateView& p);
+
+// All heaters together: one setpoint and one mode for the whole object.
+void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int field, bool editing);
+
+void draw_stop(Framebuffer& fb);
+// Service mode: every heater's temperature and state, total current.
+void draw_service(Framebuffer& fb, const SystemView& s, const ChannelView ch[8], int selected);
+void draw_alarm(Framebuffer& fb, const char* title, const char* line1, const char* line2);
+void draw_dialog(Framebuffer& fb, const char* title, const char* line1, const char* line2,
+                 const char* footer);
+
+}  // namespace gfx

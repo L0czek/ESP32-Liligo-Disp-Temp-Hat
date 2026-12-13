@@ -1,0 +1,102 @@
+// Renders the front-panel screens to PBM files for review (no hardware needed):
+//   ./build-host/render_screens <outdir>
+// Convert/scale with: python3 tools/pbm_to_png.py <outdir>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "screens.h"
+
+using namespace gfx;
+
+static void save(const Framebuffer& fb, const std::string& path) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    std::fprintf(f, "P1\n%d %d\n", Framebuffer::kW, Framebuffer::kH);
+    for (int y = 0; y < Framebuffer::kH; ++y) {
+        for (int x = 0; x < Framebuffer::kW; ++x) std::fputs(fb.get(x, y) ? "1 " : "0 ", f);
+        std::fputc('\n', f);
+    }
+    std::fclose(f);
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : ".";
+    SystemView s;
+    s.power_w = 178;
+    s.bus_v = 24.1f;
+    s.wifi = true;
+    s.alarms = 2;
+    s.blink = true;
+    s.clock_valid = true;
+    s.hh = 14;
+    s.mm = 2;
+    ChannelView ch[8];
+    const float temps[8] = {182, 65, 0, 178, 0, 21, 250, 249.6f};
+    for (int n = 0; n < 8; ++n) {
+        ch[n].enabled = true;
+        ch[n].temp_c = temps[n];
+        ch[n].setpoint_c = 180;
+        ch[n].mode = Mode::Auto;
+        ch[n].cj_c = 31.2f;
+        ch[n].power_w = 48;
+    }
+    ch[0].relay_on = true;
+    ch[0].duty_pct = 35;
+    ch[1].queue_pos = 1;
+    ch[1].setpoint_c = 70;
+    ch[2].fault = "OPEN";
+    ch[2].alarm_unacked = true;
+    ch[3].relay_on = true;
+    ch[4].enabled = false;
+    ch[5].mode = Mode::Off;
+    ch[6].mode = Mode::Manual;
+    ch[6].duty_pct = 20;
+    ch[7].setpoint_c = 250;
+
+    Framebuffer fb;
+    draw_home(fb, s, ch, 0);
+    save(fb, dir + "/home.pbm");
+    draw_channel(fb, s, ch[0], 0, 0, false);
+    save(fb, dir + "/channel.pbm");
+    ch[1].temp_c = 65.4f;
+    draw_channel(fb, s, ch[1], 1, 1, false);
+    save(fb, dir + "/channel_waiting.pbm");
+    draw_channel(fb, s, ch[2], 2, 0, false);
+    save(fb, dir + "/channel_fault.pbm");
+    draw_stop(fb);
+    save(fb, dir + "/stop.pbm");
+    draw_home(fb, s, ch, 2);
+    draw_alarm(fb, "ALARM  TC2", "Thermocouple OPEN", "Heater K3 is OFF");
+    save(fb, dir + "/alarm.pbm");
+    s.amps = 6.84f;
+    s.power_w = 164;
+    for (int n = 0; n < 8; ++n) ch[n].service_on = false;
+    ch[0].service_on = true;   // on, relay closed
+    ch[3].service_on = true;
+    ch[1].service_on = true;   // on, waiting for the budget
+    ch[4].temp_c = 23.4f;
+    ch[4].enabled = true;
+    draw_service(fb, s, ch, 1);
+    save(fb, dir + "/service.pbm");
+    draw_home(fb, s, ch, 0);
+    draw_dialog(fb, "SERVICE MODE", "Switch heaters by", "hand. All go OFF.", "CON=enter BACK=no");
+    save(fb, dir + "/service_enter.pbm");
+    GroupView gv;
+    gv.enabled = 8; gv.valid = 7; gv.heating = 5;
+    gv.avg_c = 181.6f; gv.min_c = 176; gv.max_c = 186; gv.setpoint_c = 180; gv.mode = "AUTO";
+    s.power_w = 240;
+    draw_all(fb, s, gv, 0, false);
+    save(fb, dir + "/all.pbm");
+    PlateView pv;
+    pv.enabled = 8; pv.valid = 8; pv.temp_c = 151.3f; pv.max_c = 158; pv.setpoint_c = 180;
+    pv.heating = true; pv.power_w = 312; pv.hot = true;
+    draw_plate(fb, pv);
+    save(fb, dir + "/plate_heating.pbm");
+    pv.heating = false; pv.temp_c = 86; pv.power_w = 0; pv.blink = true; pv.setpoint_pending = true;
+    pv.setpoint_c = 200;
+    draw_plate(fb, pv);
+    save(fb, dir + "/plate_hot_off.pbm");
+    std::printf("written to %s\n", dir.c_str());
+    return 0;
+}

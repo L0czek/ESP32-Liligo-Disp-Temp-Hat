@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotplate</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
+          --on:#d9480f; --ok:#2b8a3e; --warn:#c92a2a; --acc:#1c64d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
+           padding:12px 16px; background:var(--ink); color:#fff; }
+  header h1 { font-size:17px; margin:0 auto 0 0; font-weight:600; }
+  .meta { display:flex; gap:16px; font-variant-numeric:tabular-nums; }
+  .meta b { font-size:18px; }
+  #conn { font-size:12px; color:#9aa3b2; }
+  main { max-width:900px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .banner { padding:12px 16px; border-radius:10px; font-weight:600; display:none;
+            align-items:center; gap:12px; }
+  .banner.show { display:flex; }
+  .banner.stop { background:var(--warn); color:#fff; }
+  .banner.info { background:#fff3bf; color:#5c4400; }
+  .banner button { margin-left:auto; }
+  .all { display:grid; grid-template-columns: 1fr auto; gap:8px 16px; align-items:center; }
+  .big { font-size:44px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .mute { color:var(--mute); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input[type=number] { width:84px; padding:7px 8px; font:inherit; border:1px solid var(--line);
+                       border-radius:6px; }
+  button { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid var(--line);
+           background:#fff; cursor:pointer; }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  button.heat { background:var(--on); color:#fff; border-color:var(--on); }
+  button.stopbtn { background:var(--warn); color:#fff; border:0; font-weight:700;
+                   padding:10px 20px; letter-spacing:.5px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { font-size:12px; color:var(--mute); font-weight:500; text-transform:uppercase; }
+  td.t { font-size:18px; font-weight:600; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px;
+          font-weight:600; background:var(--line); color:var(--mute); }
+  .pill.on { background:var(--on); color:#fff; }
+  .pill.q { background:#ffe8cc; color:#a14a00; }
+  .pill.f { background:var(--warn); color:#fff; }
+  tr.dis td { color:#adb3bd; }
+  #msg { min-height:1.4em; color:var(--warn); }
+  .bar { height:8px; background:var(--line); border-radius:4px; margin-top:10px; overflow:hidden; width:260px; max-width:100%; }
+  #barfill { height:100%; width:0; background:var(--on); transition:width .5s; }
+  .big-btn { font-size:20px; padding:12px 36px; font-weight:700; }
+  .pill.ready { background:var(--ok); color:#fff; }
+  .pill.hot { background:var(--warn); color:#fff; }
+  summary { cursor:pointer; font-weight:600; margin-bottom:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hotplate</h1>
+  <div class="meta">
+    <span><b id="pw">–</b> W</span><span><b id="amps">–</b> A</span><span><b id="volts">–</b> V</span>
+  </div>
+  <button class="stopbtn" onclick="post('/api/stop')">STOP</button>
+  <span id="conn">connecting…</span>
+</header>
+<main>
+  <div id="stopban" class="banner stop">All heaters OFF (STOP)
+    <button onclick="if(confirm('Resume heating?')) post('/api/resume')">Resume</button></div>
+  <div id="svcban" class="banner info">Service mode is active on the front panel. Web control is paused.</div>
+  <div id="alarmban" class="banner info"><span id="alarmtxt"></span>
+    <button onclick="post('/api/ack')">Acknowledge</button></div>
+
+  <section class="card all">
+    <div>
+      <div><span id="state" class="pill">OFF</span></div>
+      <div class="big"><span id="avg">–</span> °C</div>
+      <div class="mute">set <b id="setshow">–</b> °C · probes <span id="min">–</span>…<span id="max">–</span> °C ·
+        <span id="oncount">–</span> heaters on</div>
+      <div class="bar"><div id="barfill"></div></div>
+    </div>
+    <div style="display:grid; gap:10px; justify-items:end">
+      <div class="row">Setpoint
+        <input id="allset" type="number" min="0" max="1000" step="1">
+        <button class="primary" onclick="setAll()">Set</button></div>
+      <button id="startbtn" class="heat big-btn" onclick="toggleHeat()">Start</button>
+    </div>
+  </section>
+
+  <details class="card">
+    <summary>Details: each heater</summary>
+    <table>
+      <thead><tr><th>Heater</th><th>Temp</th><th>Setpoint</th><th>State</th><th>Mode</th><th>Fitted</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </details>
+  <div id="msg"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let editing = false;  // do not overwrite inputs while the user types
+document.addEventListener('focusin', e => { if (e.target.type === 'number') editing = true; });
+document.addEventListener('focusout', () => { editing = false; });
+
+async function post(url) {
+  try {
+    const r = await fetch(url, { method: 'POST' });
+    const j = await r.json();
+    $('msg').textContent = j.ok ? '' : (j.msg || 'refused');
+  } catch (e) { $('msg').textContent = 'no connection'; }
+  refresh();
+}
+function setAll() {
+  const v = $('allset').value;
+  if (v !== '') post('/api/all?set=' + encodeURIComponent(v));
+}
+let heating = false;
+function toggleHeat() {
+  if (heating) post('/api/all?mode=off');
+  else if (confirm('Start heating to ' + $('setshow').textContent + ' °C?')) post('/api/all?mode=auto');
+}
+function setCh(n) {
+  const v = $('set' + n).value;
+  if (v !== '') post('/api/ch?n=' + n + '&set=' + encodeURIComponent(v));
+}
+const fmt = (v, d = 0) => v === null || v === undefined ? '–' : v.toFixed(d);
+
+function state(c) {
+  if (c.fault) return '<span class="pill f">' + c.fault + '</span>';
+  if (c.relay) return '<span class="pill on">ON</span>';
+  if (c.queue) return '<span class="pill q">waiting #' + c.queue + '</span>';
+  return '<span class="pill">off</span>';
+}
+
+function render(s) {
+  $('pw').textContent = fmt(s.power_w, 0);
+  $('amps').textContent = fmt(s.amps, 2);
+  $('volts').textContent = fmt(s.bus_v, 1);
+  $('stopban').classList.toggle('show', s.stop);
+  $('svcban').classList.toggle('show', s.service);
+  $('alarmban').classList.toggle('show', s.alarms > 0);
+  $('alarmtxt').textContent = s.alarms + ' alarm(s) – details on the front panel';
+
+  const en = s.ch.filter(c => c.enabled);
+  const t = en.filter(c => c.temp !== null).map(c => c.temp);
+  const all = s.ch.filter(c => c.temp !== null).map(c => c.temp);
+  const avg = t.length ? t.reduce((a, b) => a + b, 0) / t.length : null;
+  const set = en.length ? en[0].set : null;
+  heating = en.some(c => c.mode !== 'off');
+  const hot = all.length && Math.max(...all) >= 50;
+  const ready = heating && avg !== null && set !== null && Math.abs(avg - set) <= 3;
+  const st = $('state');
+  st.textContent = heating ? (ready ? 'READY' : 'HEATING') : (hot ? 'HOT' : 'OFF');
+  st.className = 'pill ' + (heating ? (ready ? 'ready' : 'on') : (hot ? 'hot' : ''));
+  $('avg').textContent = avg === null ? '–' : avg.toFixed(0);
+  $('setshow').textContent = set === null ? '–' : set.toFixed(0);
+  $('min').textContent = t.length ? Math.min(...t).toFixed(0) : '–';
+  $('max').textContent = t.length ? Math.max(...t).toFixed(0) : '–';
+  $('oncount').textContent = en.filter(c => c.relay).length + ' / ' + en.length;
+  $('barfill').style.width = (avg !== null && set ? Math.max(0, Math.min(1, avg / set)) * 100 : 0) + '%';
+  const b = $('startbtn');
+  b.textContent = heating ? 'Stop' : 'Start';
+  b.className = (heating ? '' : 'heat ') + 'big-btn';
+  b.disabled = !en.length || s.stop || s.service;
+  if (!editing && en.length && $('allset').value === '') $('allset').value = set;
+
+  if (editing) return;
+  $('rows').innerHTML = s.ch.map(c => `
+    <tr class="${c.enabled ? '' : 'dis'}">
+      <td><b>K${c.n + 1}</b> <span class="mute">TC${c.n}</span></td>
+      <td class="t">${fmt(c.temp, 1)}${c.temp === null ? '' : ' °C'}</td>
+      <td><input id="set${c.n}" type="number" min="0" max="${c.max}" value="${c.set}"
+                 onchange="setCh(${c.n})"> <span class="mute">max ${c.max}</span></td>
+      <td>${state(c)}</td>
+      <td>${c.mode === 'auto'
+        ? `<button onclick="post('/api/ch?n=${c.n}&mode=off')">Stop</button> <span class="mute">auto</span>`
+        : `<button ${c.enabled ? '' : 'disabled'} onclick="if(confirm('Heat K${c.n + 1}?')) post('/api/ch?n=${c.n}&mode=auto')">Heat</button>`}</td>
+      <td><input type="checkbox" ${c.enabled ? 'checked' : ''}
+                 onchange="post('/api/ch?n=${c.n}&enabled=' + (this.checked ? 1 : 0))"></td>
+    </tr>`).join('');
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/status', { cache: 'no-store' });
+    render(await r.json());
+    $('conn').textContent = 'live';
+  } catch (e) { $('conn').textContent = 'no connection'; }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
