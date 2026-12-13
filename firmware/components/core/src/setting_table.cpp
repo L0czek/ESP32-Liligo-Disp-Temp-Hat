@@ -243,6 +243,18 @@ void sensor_put(const Def& d, Env& e, int ch, uint64_t v) {
 
 // Refused while heating: what a channel measures (fitted, type, its cold junction), and
 // U7/U8, which every board-referenced channel measures with.
+// While U7/U8 are unassigned the measure task takes the two sensors no channel uses as a
+// probe, so a channel's probe moving onto or off a DS18B20 changes the board reference.
+bool auto_board_pair(const Env& e) { return e.cfg->cj_top_rom == 0 && e.cfg->cj_bottom_rom == 0; }
+
+const char* stop_message(const bool stop[kN], char* buf, size_t n);
+
+const char* board_users_rule(const Env& e, char* buf, size_t n) {
+    bool stop[kN] = {};
+    for (int c = 0; c < kN; ++c) stop[c] = e.heating[c] && e.cfg->ch[c].cj_ref == kCjBoard;
+    return stop_message(stop, buf, n);
+}
+
 const char* heating_rule(const Def& d, const Env& e, int ch, char* buf, size_t n) {
     bool stop[kN] = {};
     if (d.sp == Special::CjTop || d.sp == Special::CjBottom) {
@@ -250,7 +262,13 @@ const char* heating_rule(const Def& d, const Env& e, int ch, char* buf, size_t n
     } else if (ch >= 0 && (d.sp == Special::TcType || d.sp == Special::CjChannel ||
                            !std::strcmp(d.name, "fitted"))) {
         stop[ch] = e.heating[ch];
+        if (d.sp == Special::CjChannel && auto_board_pair(e) && e.cfg->ch[ch].cj_ref > kCjInternal)
+            for (int c = 0; c < kN; ++c) stop[c] |= e.heating[c] && e.cfg->ch[c].cj_ref == kCjBoard;
     }
+    return stop_message(stop, buf, n);
+}
+
+const char* stop_message(const bool stop[kN], char* buf, size_t n) {
     size_t len = 0;
     for (int c = 0; c < kN; ++c) {
         if (!stop[c]) continue;
@@ -301,6 +319,8 @@ Result changed(const Def& d) {
 Result set_sensor(const Def& d, Env& e, int ch, uint64_t rom) {
     char buf[48];
     if (const char* why = sensor_rule(d, e, rom, buf, sizeof buf)) return fail(why);
+    if (d.sp == Special::CjChannel && rom > kCjInternal && auto_board_pair(e))
+        if (const char* why = board_users_rule(e, buf, sizeof buf)) return fail(why);
     sensor_put(d, e, ch, rom);
     return changed(d);
 }

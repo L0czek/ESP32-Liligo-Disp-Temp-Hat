@@ -293,6 +293,29 @@ static void json_entries() {
     CHECK(core::to_json(ref("ch2.tc_type"), f.env, b, 40) < 0);  // does not fit: refused, not cut
 }
 
+// U7/U8 unassigned: the board reference is the mean of the sensors no channel uses as a
+// probe, so a channel's cj change alters every board-referenced channel's measurement.
+static void cj_change_with_auto_board_pair() {
+    Fixture f;
+    const core::SensorSeen seen[] = {{kA, 25.1f}, {kB, 23.4f}, {kC, 22.8f}};
+    f.env.sensors = seen;
+    f.env.nsensors = 3;
+    f.cfg.ch[5].cj_ref = kC;  // TC5's probe; A and B make up the board pair
+    f.env.heating[0] = true;  // TC0 heats on the board reference
+    Result r = core::set_text(ref("ch5.cj"), f.env, "board");
+    CHECK(!r.ok && !std::strcmp(r.msg, "stop TC0 first"));
+    r = core::set_text(ref("ch5.cj"), f.env, "755a03");
+    CHECK(!r.ok && !std::strcmp(r.msg, "stop TC0 first"));
+    CHECK(f.cfg.ch[5].cj_ref == kC);
+    CHECK(core::set_text(ref("ch5.cj"), f.env, "internal").ok == false);
+    f.cfg.cj_top_rom = kA;  // assigned: the pair no longer depends on probes
+    f.cfg.cj_bottom_rom = kB;
+    CHECK(core::set_text(ref("ch5.cj"), f.env, "internal").ok);
+    f.cfg.cj_top_rom = f.cfg.cj_bottom_rom = 0;
+    f.cfg.ch[5].cj_ref = core::kCjBoard;  // board <-> internal touches no sensor
+    CHECK(core::set_text(ref("ch5.cj"), f.env, "internal").ok);
+}
+
 int main() {
     std::printf("settings table\n");
     keys_round_trip();
@@ -308,6 +331,7 @@ int main() {
     url_decode_cases();
     calibration();
     json_entries();
+    cj_change_with_auto_board_pair();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return EXIT_FAILURE;
