@@ -27,7 +27,12 @@ struct FakeHost : gfx::MenuHost {
     int changes = 0;
     bool reset = false;
     float calibrated = NAN;
+    bool stop = false;
     FakeHost() { env.cfg = &cfg; }
+    bool can_enter_service(char* msg, size_t n) override {
+        if (stop) std::snprintf(msg, n, "resume from STOP first");
+        return !stop;
+    }
     void read(const std::function<void(const core::Env&)>& f) override { f(env); }
     core::Result change(const std::function<core::Result(core::Env&)>& f) override {
         ++changes;
@@ -197,6 +202,17 @@ static void menu_actions_and_exit() {
     CHECK(!std::strcmp(m.message(), "gain 1.1000"));
 }
 
+static void menu_service_refused_during_stop() {
+    FakeHost h;
+    h.stop = true;
+    Menu m(h);
+    m.open();
+    ev(m, Ev::Rotate, 6);  // Service mode
+    CHECK(ev(m, Ev::Push) == MenuExit::None);
+    CHECK(m.active());
+    CHECK(!std::strcmp(m.message(), "resume from STOP first"));
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -206,6 +222,7 @@ int main() {
     menu_toggle_and_choice();
     menu_password_editor();
     menu_actions_and_exit();
+    menu_service_refused_during_stop();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return EXIT_FAILURE;

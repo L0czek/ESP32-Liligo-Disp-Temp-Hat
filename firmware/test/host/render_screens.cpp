@@ -35,6 +35,7 @@ struct DemoHost : MenuHost {
     core::Result change(const std::function<core::Result(core::Env&)>& f) override { return f(env); }
     void reset_learned() override {}
     bool calibrate_current(float, char*, size_t) override { return true; }
+    bool can_enter_service(char*, size_t) override { return true; }
 };
 }  // namespace
 
@@ -153,6 +154,12 @@ int main(int argc, char** argv) {
     m.event(Ev::Rotate, 2);
     m.draw(fb, true);
     save(fb, dir + "/menu_channel_end.pbm");
+    m.event(Ev::Rotate, -7);  // Type: list scrolled to the bottom, then a choice list
+    m.event(Ev::Push, 0);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_choice_type.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 6);
     h.env.heating[2] = true;
     m.event(Ev::Rotate, -8);  // Fitted
     m.event(Ev::Push, 0);     // refused while heating
@@ -170,7 +177,10 @@ int main(int argc, char** argv) {
     m.draw(fb, true);
     save(fb, dir + "/menu_network.pbm");
     m.event(Ev::Rotate, 1);
+    std::snprintf(h.env.wifi_pass, sizeof h.env.wifi_pass, "a-much-longer-passphrase-set-from-the-web-page");
     m.event(Ev::Push, 0);     // password editor
+    m.draw(fb, true);
+    save(fb, dir + "/menu_password_now.pbm");
     for (const char* c = "abc"; *c; ++c) m.event(Ev::Push, 0), m.event(Ev::Rotate, 1);
     m.draw(fb, true);
     save(fb, dir + "/menu_password.pbm");

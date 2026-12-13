@@ -18,6 +18,8 @@ struct MenuHost {
     virtual core::Result change(const std::function<core::Result(core::Env&)>& f) = 0;
     virtual void reset_learned() = 0;
     virtual bool calibrate_current(float meter_a, char* msg, size_t n) = 0;
+    // Whether "Service mode" may be entered now; if not, the reason for the bottom line.
+    virtual bool can_enter_service(char* msg, size_t n) = 0;
     virtual ~MenuHost() = default;
 };
 
@@ -58,6 +60,7 @@ private:
     int group_ = 0;  // Settings level: group index (0 = Channels, then ch_)
     int ch_ = 0;
     int sel_ = 0, top_ = 0;
+    int choice_top_ = 0;  // the choice list's own scroll position
     Edit edit_ = Edit::None;
     core::Ref ref_{0, -1};
     float num_ = 0;

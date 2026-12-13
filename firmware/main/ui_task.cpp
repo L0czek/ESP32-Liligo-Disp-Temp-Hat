@@ -78,6 +78,12 @@ struct AppMenuHost : gfx::MenuHost {
     }
     void reset_learned() override { app::reset_learned(); }
     bool calibrate_current(float a, char* msg, size_t n) override { return app::calibrate_current(a, msg, n); }
+    // The STOP screen owns CONFIRM, which the service dialog needs.
+    bool can_enter_service(char* msg, size_t n) override {
+        Guard g;
+        if (g_live.stop) std::snprintf(msg, n, "resume from STOP first");
+        return !g_live.stop;
+    }
 };
 static AppMenuHost s_menu_host;
 static gfx::Menu s_menu(s_menu_host);
@@ -149,17 +155,7 @@ static void handle(Ev ev, int detents) {
     // Settings menu on top of the screens (also over STOP: with every heater off it is the
     // safest time to change settings). BACK held 2 s is STOP before events get here.
     if (s_menu.active()) {
-        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) {
-            bool stop_on;
-            {
-                Guard g;
-                stop_on = g_live.stop;
-            }
-            if (stop_on)  // the STOP screen owns CONFIRM; service mode needs it released
-                post_alarm(-1, "SERVICE MODE", "Not during STOP:", "resume first");
-            else
-                s_screen = Screen::ServiceEnter;
-        }
+        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
         return;
     }
     bool stopped;

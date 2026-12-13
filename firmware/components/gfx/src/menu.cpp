@@ -1,5 +1,6 @@
 #include "menu.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -130,6 +131,7 @@ MenuExit Menu::activate(const Line& l) {
             sel_ = top_ = 0;
             break;
         case LineKind::Service:
+            if (!h_.can_enter_service(msg_, sizeof msg_)) break;
             active_ = false;
             return MenuExit::Service;
         case LineKind::Calibrate:
@@ -150,6 +152,7 @@ MenuExit Menu::activate(const Line& l) {
                 case core::Kind::Choice:
                     h_.read([&](const core::Env& e) { choice_ = core::choice_index(ref_, e); });
                     if (choice_ < 0) choice_ = 0;
+                    choice_top_ = 0;  // from the top; draw scrolls only if the choice is below
                     edit_ = Edit::Choice;
                     break;
                 case core::Kind::Toggle: {
@@ -281,30 +284,42 @@ void Menu::draw(Framebuffer& fb, bool blink) {
         return;
     }
     if (edit_ == Edit::Text) {
-        title(fb, core::info(ref_).label);
-        const size_t len = std::strlen(text_);
-        char shown[22];
-        std::snprintf(shown, sizeof shown, "%s%c", text_ + (len > 19 ? len - 19 : 0), blink ? '_' : ' ');
-        fb.text(1, 12, shown);
+        // Nothing typed yet: the current value, whole (the list line cuts it), so the panel
+        // can still show a long Wi-Fi password. Up to 63 characters on three lines.
+        char t[32], shown[72];
+        if (text_[0]) {
+            std::snprintf(t, sizeof t, "%s: new", core::info(ref_).label);
+            std::snprintf(shown, sizeof shown, "%s%c", text_, blink ? '_' : ' ');
+        } else {
+            std::snprintf(t, sizeof t, "%s: now", core::info(ref_).label);
+            h_.read([&](const core::Env& e) { core::format(ref_, e, shown, sizeof shown); });
+        }
+        title(fb, t);
+        const size_t len = std::strlen(shown);
+        for (int line = 0; line < 3 && static_cast<size_t>(line * 21) < len; ++line) {
+            char part[22] = {};
+            std::memcpy(part, shown + line * 21, std::min<size_t>(21, len - line * 21));
+            fb.text(0, 9 + line * 8, part);
+        }
         // Character strip, the picked one in the middle, inverted.
         for (int k = -9; k <= 9; ++k) {
             const char c[2] = {kChars[((pick_ + k) % kCharCount + kCharCount) % kCharCount], 0};
-            fb.text(61 + k * 6, 28, c);
+            fb.text(61 + k * 6, 36, c);
         }
-        fb.invert(60, 27, 7, 9);
-        fb.text(1, 44, "push add  BACK del");
-        fb.text(1, 54, "CON save");
+        fb.invert(60, 35, 7, 9);
+        fb.text(1, 47, "push add  BACK del");
+        fb.text(1, 56, "CON save");
         return;
     }
     if (edit_ == Edit::Choice) {
         title(fb, core::info(ref_).label);
         h_.read([&](const core::Env& e) {
             const int n = core::choice_count(ref_, e);
-            if (choice_ < top_) top_ = choice_;
-            if (choice_ >= top_ + kRows) top_ = choice_ - kRows + 1;
+            if (choice_ < choice_top_) choice_top_ = choice_;
+            if (choice_ >= choice_top_ + kRows) choice_top_ = choice_ - kRows + 1;
             char c[40];
-            for (int i = top_; i < n && i < top_ + kRows; ++i) {
-                const int y = kRowH * (1 + i - top_);
+            for (int i = choice_top_; i < n && i < choice_top_ + kRows; ++i) {
+                const int y = kRowH * (1 + i - choice_top_);
                 core::choice_text(ref_, e, i, c, sizeof c);
                 fb.text(1, y, c);
                 if (i == choice_) fb.invert(0, y - 1, kValueRight + 2, kRowH);
