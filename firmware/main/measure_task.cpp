@@ -253,7 +253,7 @@ static void ow_task(void*) {
             sum += s[i].c;
             ++nsum;
         }
-        // U7/U8 not told apart yet ("cj top/bottom"): if exactly two sensors are not
+        // U7/U8 not told apart yet (settings cj.top / cj.bottom): if exactly two sensors are not
         // assigned as probes, they are U7 and U8; use their mean for the whole row.
         if (g_cfg.cj_top_rom == 0 && g_cfg.cj_bottom_rom == 0 && nboard == 2 && nsum == 2)
             top = bottom = sum / 2;

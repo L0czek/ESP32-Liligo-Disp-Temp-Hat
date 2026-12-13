@@ -167,7 +167,7 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
   stored 1.5 s after you stop turning (each channel clamped to its own max).
 - **Push** (or CONFIRM): start / stop heating. Nothing to confirm; push again stops.
 - **BACK**: per-heater list (Home); BACK there returns.
-- **Hold push**: Wi-Fi name and password.
+- **Hold push**: the settings menu (5); Wi-Fi name and password are under Network.
 - `HOT` warns that the plate is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
@@ -179,8 +179,8 @@ Console: `all set <C>`, `all auto`, `all stop`.
 ### 4a. Service mode
 
 For testing heaters, relays and probes by hand. **Enter:** on Home, hold the encoder
-push (0.8 s) → dialog "SERVICE MODE … All go OFF" → CONFIRM. Later it will also be in
-the main menu under System.
+push (0.8 s) → dialog "SERVICE MODE … All go OFF" → CONFIRM. Also the last line of the
+settings menu (5).
 
 ```
 ▌SERVICE▐  6.84A  24.1V
@@ -205,59 +205,64 @@ the main menu under System.
   its probe burns out; switch it on again if needed.
 - The display does not dim or sleep in service mode.
 
-### 5. Main menu
+### 5. Main menu (settings)
 
-Scrolling list, 7 lines visible, highlighted line inverted, scroll bar on the right
-edge. Rotate moves, Push enters, BACK goes up.
+Every setting the firmware has, built from the settings table (`core/setting_table.h`):
+the web page's Settings tab and the console (`settings`, `get`, `set`) show the same
+settings with the same names, ranges and rules. **Open:** hold push on the hotplate, or on
+the STOP screen (all heaters are off then: the safest time to change settings).
 
 ```
-Channels            ▸
-Relays & heaters    ▸
-Power supply        ▸
-Sensors             ▸
-Alarms log          ▸
-Network             ▸
-System              ▸
+▌SETTINGS            ▐    title row, inverted
+▌Channels           >▐    highlighted line inverted
+ Sensors            >     7 lines visible, scroll bar on the right edge when longer
+ Power              >
+ Safety             >
+ Network            >
+ Display            >
+ Service mode
 ```
 
-Menu tree:
+Rotate moves (stops at the ends), Push or CONFIRM enters / edits, BACK goes up one level
+and closes the menu from the top. A line is the label on the left and the value on the
+right (`Max temp   350C`).
 
-- **Channels** → `TC0` … `TC7` → per channel:
-  - Enabled (yes/no), Thermocouple type (B, E, J, K, N, R, S, T), Mode, Setpoint, Max temperature (hard limit → alarm + heater off),
-    Control (PID / on-off), Kp, Ki, Kd, Window (s), Hysteresis (on-off mode),
-    Offset (°C calibration).
-- **Relays & heaters** (relay K(n+1) belongs to TCn; fixed)
-  - Per relay: learned cold peak and hot power (e.g. `K3 cold 231W hot 148W`),
-    "Test relay" (pulses the relay 1 s, only with the channel
-    off, asks for confirmation).
-  - "Relearn heaters": needs all heaters cold (off ≥ 10 min, or confirm), then starts
-    each enabled heater alone for 60 s and shows peak, power after 1/10/60 s and hot
-    power. Warns if a cold peak exceeds the relay's 10 A.
-- **Power supply**
-  - Live: total power, budget, supply voltage, queue (which heaters are waiting).
-  - Supply rating (500 W), usable fraction (90 %), logic reserve (10 W), resulting
-    budget (read-only), start interval (2 s), assumed cold power for unlearned heaters
-    (240 W), surge factor (2.0).
-- **Sensors**
-  - Cold junction per channel: board (U7/U8) / a J12 probe / internal; U7 and U8 status
-    and temperature. No fallback: a missing reference shows NO CJ.
-  - 1-Wire scan: lists ROM IDs found on J12 and on board; assign which is U7 (row top)
-    and U8 (row bottom); external probes shown with their temperature.
-  - Current sensor: live shunt voltage, current, bus voltage; "Calibrate gain" (enter the
-    reading of a reference meter).
-- **Alarms log**: last 32 alarms (time, channel, cause, acknowledged), kept in RAM and the
-  last 8 in NVS.
-- **Network**: Wi-Fi on/off, status, IP address, "Set up Wi-Fi" (starts provisioning and
-  shows a **QR code** for the access point on the display), MQTT on/off and status.
-- **System**: Display (contrast, sleep timeout, rotate 180°), firmware version and build,
-  uptime, reboot, factory reset (double confirmation).
+- **Channels** → `TC0 (K1)` … `TC7 (K8)` → Fitted, Type (B E J K N R S T), Setpoint,
+  Max temp, Hysteresis, Manual duty, Cold junct. (board / internal / a DS18B20 by id),
+  Cold peak and Hot power (learned, shown only).
+- **Sensors**: U7 (top), U8 (bottom) (none, or a DS18B20 by id), Current gain,
+  **Calibrate I** (enter the meter's reading with current flowing; the gain is corrected).
+- **Power**: Supply, Usable, Reserve, Heater rated, Surge, Start every, Budget (shown),
+  **Reset learned** (CON = yes).
+- **Safety**: Stale after, Runaway time, Runaway rise, Service max, Min switch,
+  Man. window.
+- **Network**: Wi-Fi on/off, Password, Name and Clients (shown). Both settings apply
+  after a reboot, and the menu says so.
+- **Display**: Contrast, Sleep after (0 = never), Rotate 180.
+- **Service mode**: asks first, as from Home (refused during STOP).
+
+Editing, by kind:
+- Number: the number editor (6).
+- Choice: the list of choices replaces the screen; DS18B20s show as their 6-digit id and
+  temperature (`755a03 25.1C`, `--` when not on the bus). Push / CONFIRM picks, BACK
+  cancels.
+- Yes/no: Push flips it.
+- Wi-Fi password: a character picker: rotate picks a character, push appends it, BACK
+  deletes the last one (on an empty field it cancels), CONFIRM stores.
+
+**Refusals.** Ranges are raw (they keep a value meaningful, not a protection on). What a
+heating channel measures cannot change under it: Fitted, Type and Cold junct. are refused
+while that channel heats, U7/U8 while any board-referenced channel heats. The reason
+("stop TC2 first") shows on the bottom line until the next input. BACK held 2 s is STOP
+in every menu and editor; alarm popups come on top of the menu.
 
 ### 6. Number editor
 
 Inline in the list or on the channel screen: the value is inverted and Rotate changes it
-by the field's step (setpoint 1 °C, Kp 0.1, …) with acceleration ×10. Limits are enforced
-per field (setpoint ≤ that channel's max temperature, etc.). Push / CONFIRM stores,
-BACK restores the old value. Settings are written to NVS on store, not on every detent.
+by the setting's step (setpoint 1 °C, hysteresis 0.5 °C, …), ten steps at a time when
+turned fast (3 or more detents at once). Limits are the setting's range; the table's rules
+(setpoint ≤ that channel's max temperature) are checked on store. Push / CONFIRM stores,
+BACK writes nothing. Settings are written to NVS on store, not on every detent.
 
 ## Display care (OLED burn-in)
 
@@ -299,7 +304,7 @@ BACK restores the old value. Settings are written to NVS on store, not on every 
    key states). Check no missed or double steps when turning fast.
 3. Host simulator with the screen stack.
 4. Home, Channel, STOP, alarm popup (needed before heaters are ever switched by firmware).
-5. Menu tree and number editor, wired to settings.
+5. Menu tree and number editor, wired to settings. Done: built from the settings table.
 6. Burn-in care, QR code, polish; screenshots into this file.
 
 ## Open points

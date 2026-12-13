@@ -204,7 +204,7 @@ a reading that is off by degrees with no sign of it.
   1.3 mm from the relays, which warm up when energised. U2's internal sensor does not see
   that.
 - **The board still works without them.** Leave U7, U8, C16 and C17 unfitted and set every
-  channel to the MAX31856's internal sensor (`ch <n> cj internal`); nothing else changes,
+  channel to the MAX31856's internal sensor (`set ch<n>.cj internal`, or the panel menu); nothing else changes,
   and 1-Wire on J12 is unaffected.
   They are not flagged DNP in the schematic. What it costs:
   - Every channel reads wrong by the temperature difference between U2 and its terminal,
@@ -573,12 +573,13 @@ There is essentially one of these boards. What was found and set during its brin
 (2026-12-13), so it does not have to be found again.
 
 **Settings that live in NVS.** They are lost whenever the firmware's settings version
-changes (the board starts from defaults); set them again from the console.
+changes (the board starts from defaults); set them again from the panel menu (Sensors),
+the web page or the console.
 
 | Setting | Value | Command |
 |---|---|---|
-| U7 (top, under the hat next to J2) | DS18B20 ROM `a7000011755a0328` | `cj top <index of it in 'ow'>` |
-| U8 (bottom, under the hat next to J9) | DS18B20 ROM `bf00001175544928` | `cj bottom <index>` |
+| U7 (top, under the hat next to J2) | DS18B20 ROM `a7000011755a0328`, id `755a03` | `set cj.top 755a03` |
+| U8 (bottom, under the hat next to J9) | DS18B20 ROM `bf00001175544928`, id `755449` | `set cj.bottom 755449` |
 
 **Parts as fitted**
 
