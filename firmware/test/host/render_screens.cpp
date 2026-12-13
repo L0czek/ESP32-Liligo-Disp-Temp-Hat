@@ -144,7 +144,8 @@ int main(int argc, char** argv) {
     m.open();
     m.draw(fb, true);
     save(fb, dir + "/menu_top.pbm");
-    m.event(Ev::Push, 0);  // Channels
+    m.event(Ev::Rotate, 2);  // past Heater list and Diagnostics
+    m.event(Ev::Push, 0);    // Channels
     m.event(Ev::Rotate, 2);
     m.draw(fb, true);
     save(fb, dir + "/menu_channels.pbm");
@@ -152,6 +153,19 @@ int main(int argc, char** argv) {
     m.event(Ev::Rotate, 3);
     m.draw(fb, true);
     save(fb, dir + "/menu_channel.pbm");
+    m.event(Ev::PushLong, 0);  // Max temp: its description
+    m.draw(fb, true);
+    save(fb, dir + "/menu_help.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 4);    // Cold peak: long enough to scroll
+    m.event(Ev::PushLong, 0);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_help_long.pbm");
+    m.event(Ev::Rotate, 5);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_help_long_end.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, -4);
     m.event(Ev::Push, 0);  // edit Max temp
     m.event(Ev::Rotate, 1);
     m.draw(fb, true);

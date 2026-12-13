@@ -340,6 +340,28 @@ void temp5(char* b, size_t n, float c) {
 
 }  // namespace
 
+int wrap(const char* s, int width, char lines[][22], int max_lines) {
+    if (width > 21) width = 21;
+    int n = 0;
+    while (*s && n < max_lines) {
+        while (*s == ' ') ++s;
+        if (!*s) break;
+        int len = static_cast<int>(std::strlen(s));
+        int take = len;
+        if (len > width) {
+            take = width;
+            while (take > 0 && s[take] != ' ') --take;  // the last space that fits
+            if (take == 0) take = width;                  // one word longer than a line
+        }
+        int k = take;
+        while (k > 0 && s[k - 1] == ' ') --k;
+        std::memcpy(lines[n], s, k);
+        lines[n++][k] = 0;
+        s += take;
+    }
+    return n;
+}
+
 int diag_page_count(const DiagView& v) { return pages_of(v.nsensors) + 1; }
 
 int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]) {

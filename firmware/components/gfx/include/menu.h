@@ -40,10 +40,12 @@ public:
     void draw(Framebuffer& fb, bool blink);
     // Refusal or note from the last action; cleared by the next event.
     const char* message() const { return msg_; }
+    // A setting's description is open (push held on a setting line).
+    bool showing_help() const { return edit_ == Edit::Help; }
 
 private:
     enum class Level : uint8_t { Top, Channels, Settings };
-    enum class Edit : uint8_t { None, Number, Choice, Text, Calibrate, ConfirmReset };
+    enum class Edit : uint8_t { None, Number, Choice, Text, Calibrate, ConfirmReset, Help };
     enum class LineKind : uint8_t { Group, Channel, Setting, Calibrate, Reset, Diagnostics, Heaters, Service };
     struct Line {
         LineKind kind;
@@ -67,6 +69,7 @@ private:
     int ch_ = 0;
     int sel_ = 0, top_ = 0;
     int choice_top_ = 0;  // the choice list's own scroll position
+    int help_top_ = 0;    // the description's first line shown
     Edit edit_ = Edit::None;
     core::Ref ref_{0, -1};
     float num_ = 0;

@@ -57,7 +57,7 @@ struct Info {
     float min, max, step;
     uint8_t decimals;
     const char* zero_text;  // shown instead of 0 (e.g. "never"), or nullptr
-    const char* help;       // what it does, one or two sentences (web page, console `get`)
+    const char* help;       // what it does, one or two sentences (web page, console `get`, panel: push held)
 };
 
 struct Result {

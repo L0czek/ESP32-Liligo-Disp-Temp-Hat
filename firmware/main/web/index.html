@@ -227,7 +227,7 @@
     <span class="budget" id="budget"><i></i></span>
     <span class="sub quiet"><span id="volts">–</span> V, <span id="amps">–</span> A, budget <span id="bud">–</span> W</span>
   </div>
-  <button class="estop" onclick="post('/api/stop')" title="All heaters off now. Resume from this page or the panel.">STOP</button>
+  <button class="estop" onclick="post('/api/stop')" title="Every heater off, now">STOP</button>
 </div>
 <nav role="tablist">
   <button role="tab" id="tab-heat" aria-selected="true" onclick="show('heat')">Heaters</button>
@@ -278,8 +278,8 @@
 </main>
 
 <main id="diag" hidden>
-  <p class="intro">What the sensors and chips report, live: the panel's Diagnostics pages. Each
-    heater's own reading and cold junction are under Heaters (open a heater).</p>
+  <p class="intro">What the sensors and chips report, live. Each heater's own reading and cold
+    junction are under Heaters: open the heater.</p>
   <div class="diag">
     <section class="sheet"><h2>1-Wire sensors</h2>
       <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
@@ -289,8 +289,7 @@
 </main>
 
 <main id="set" hidden>
-  <p class="intro">The panel menu's settings (hold the knob) and the console's (<code>settings</code>).
-    A change applies at once, except where marked “after a reboot”.</p>
+  <p class="intro">A change applies at once, except where marked “after a reboot”.</p>
   <div id="settings" class="groups">loading</div>
 </main>
 

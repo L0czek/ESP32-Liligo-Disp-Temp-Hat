@@ -94,6 +94,10 @@ struct DiagView {
     bool ina = false, max = false, pcf = false, oled = false;
     char addr[24] = "";  // IP address or why there is none
 };
+// Word wrap: s into lines of at most `width` characters (width <= 21), breaking at spaces;
+// a word longer than a line is cut. Returns the number of lines (at most max_lines).
+int wrap(const char* s, int width, char lines[][22], int max_lines);
+
 int diag_page_count(const DiagView& v);
 // Page p's title and lines (at most 7, each at most 21 characters); returns the count.
 int diag_page(const DiagView& v, int p, char title[24], char lines[7][24]);

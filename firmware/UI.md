@@ -243,7 +243,9 @@ stop, mode); the menu is for what is set once.
 ```
 
 Rotate moves (stops at the ends), Push or CONFIRM enters / edits, BACK goes up one level
-and closes the menu from the top. A line is the label on the left and the value on the
+and closes the menu from the top. **Hold push on a setting**: what it does, the same description as
+the web page and the console's `get` (word-wrapped, 7 lines; Rotate scrolls a longer one,
+any key closes it, nothing is changed). On a group or channel line a hold does nothing. A line is the label on the left and the value on the
 right (`Max temp   350C`).
 
 - **Channels** → `TC0 (K1)` … `TC7 (K8)` → Fitted, Type (B E J K N R S T), Setpoint,

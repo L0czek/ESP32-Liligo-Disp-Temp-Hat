@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <string>
+
 #include "menu.h"
 #include "screens.h"
 
@@ -346,6 +348,54 @@ static void plate_bars() {
     CHECK(std::isnan(gfx::power_fraction(p)));
 }
 
+// Word wrap for the panel: no line over the width, no word cut, nothing lost.
+static void wrap_lines() {
+    const char* t = "Hard limit: above it the heater is switched off with an alarm, in every mode.";
+    char lines[12][22];
+    const int n = gfx::wrap(t, 21, lines, 12);
+    CHECK(n == 4);
+    std::string joined;
+    for (int i = 0; i < n; ++i) {
+        CHECK(std::strlen(lines[i]) <= 21);
+        CHECK(lines[i][0] != ' ');
+        if (i) joined += ' ';
+        joined += lines[i];
+    }
+    CHECK(joined == t);
+    CHECK(!std::strcmp(lines[0], "Hard limit: above it"));
+    // A word longer than a line is cut rather than lost.
+    CHECK(gfx::wrap("abcdefghijklmnopqrstuvwxyz", 21, lines, 12) == 2);
+    CHECK(!std::strcmp(lines[1], "vwxyz"));
+}
+
+// Holding push on a setting shows its description; the knob scrolls it, any key closes it,
+// and nothing is changed or opened for editing.
+static void menu_help_on_hold() {
+    FakeHost h;
+    Menu m(h);
+    to_channel_setting(m, 2, 3);  // Max temp
+    m.event(Ev::PushLong, 0);
+    CHECK(m.showing_help());
+    ev(m, Ev::Rotate, 5);
+    CHECK(m.showing_help());
+    ev(m, Ev::Push);              // closes, does not edit
+    CHECK(!m.showing_help());
+    CHECK(m.active());
+    ev(m, Ev::Push);              // now the editor: one more turn stores 351
+    ev(m, Ev::Rotate, 1);
+    ev(m, Ev::Push);
+    NEAR(h.cfg.ch[2].max_c, 351.0f, 1e-6);
+    CHECK(h.changes == 1);
+    m.event(Ev::PushLong, 0);
+    ev(m, Ev::Back);              // BACK closes the description only
+    CHECK(!m.showing_help() && m.active());
+    // On a group line a hold does nothing.
+    m.open();
+    ev(m, Ev::Rotate, 2);         // Channels
+    m.event(Ev::PushLong, 0);
+    CHECK(!m.showing_help());
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -360,6 +410,8 @@ int main() {
     menu_screen_lines();
     diag_pages();
     plate_bars();
+    wrap_lines();
+    menu_help_on_hold();
     menu_actions_and_exit();
     menu_service_refused_during_stop();
     if (g_fail) {

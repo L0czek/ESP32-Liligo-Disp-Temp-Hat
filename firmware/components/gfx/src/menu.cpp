@@ -19,6 +19,8 @@ constexpr char kChars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0
 constexpr int kCharCount = sizeof(kChars) - 1;
 constexpr int kRowH = 8;
 constexpr int kValueRight = 123;  // scroll bar to the right of it
+constexpr int kHelpWidth = 20;     // description lines: 120 px, the scroll bar beside them
+constexpr int kHelpLines = 24;
 
 int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -92,7 +94,30 @@ int Menu::lines(Line* out) const {
 }
 
 MenuExit Menu::event(Ev ev, int detents) {
-    if (!active_ || ev == Ev::None || ev == Ev::PushLong || ev == Ev::BackLong) return MenuExit::None;
+    if (!active_ || ev == Ev::None || ev == Ev::BackLong) return MenuExit::None;
+    // A setting's description: the knob scrolls, any key closes it.
+    if (edit_ == Edit::Help) {
+        if (ev == Ev::Rotate) {
+            char lines[kHelpLines][22];
+            const int n = wrap(core::info(ref_).help, kHelpWidth, lines, kHelpLines);
+            help_top_ = clamp(help_top_ + detents, 0, std::max(0, n - kRows));
+        } else {
+            edit_ = Edit::None;
+        }
+        return MenuExit::None;
+    }
+    if (ev == Ev::PushLong) {  // push held on a setting line: what it does
+        if (edit_ != Edit::None) return MenuExit::None;
+        Line l[kMaxLines];
+        lines(l);
+        if (l[sel_].kind != LineKind::Setting) return MenuExit::None;
+        ref_ = core::ref_at(l[sel_].index);
+        if (!core::info(ref_).help) return MenuExit::None;
+        edit_ = Edit::Help;
+        help_top_ = 0;
+        msg_[0] = 0;
+        return MenuExit::None;
+    }
     msg_[0] = 0;
     if (edit_ != Edit::None) {
         edit_event(ev, detents);
@@ -273,6 +298,8 @@ void Menu::edit_event(Ev ev, int detents) {
             }
             break;
         }
+        case Edit::Help:  // handled in event()
+            break;
         case Edit::ConfirmReset:
             if (ev == Ev::Confirm) {
                 h_.reset_learned();
@@ -309,6 +336,19 @@ void Menu::draw(Framebuffer& fb, bool blink) {
     fb.clear();
     if (edit_ == Edit::ConfirmReset) {
         draw_dialog(fb, "RESET LEARNED", "Forget the heater", "powers learned?", "CON=yes  BACK=no");
+        return;
+    }
+    if (edit_ == Edit::Help) {
+        title(fb, core::info(ref_).label);
+        char lines[kHelpLines][22];
+        const int n = wrap(core::info(ref_).help, kHelpWidth, lines, kHelpLines);
+        for (int i = 0; i < kRows && help_top_ + i < n; ++i) fb.text(0, kRowH * (i + 1), lines[help_top_ + i]);
+        if (n > kRows) {
+            const int track = Framebuffer::kH - kRowH;
+            const int h = track * kRows / n, y = kRowH + track * help_top_ / n;
+            fb.vline(Framebuffer::kW - 2, y, h);
+            fb.vline(Framebuffer::kW - 1, y, h);
+        }
         return;
     }
     if (edit_ == Edit::Text) {
