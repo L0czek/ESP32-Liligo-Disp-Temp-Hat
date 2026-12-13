@@ -1,7 +1,8 @@
 // Front panel: input events, screens, display care. Design: firmware/UI.md.
-// Implemented so far: Home, Channel (setpoint / mode / manual duty), Service mode, confirm dialog,
-// alarm popup, STOP (BACK held 2 s from anywhere), dimming and sleep.
-// Not yet: the main menu tree, QR code, pixel shift.
+// Hotplate (main screen), Home, Channel (setpoint / mode / manual duty), the settings menu
+// (hold push on the hotplate or on STOP; gfx/menu.h), Service mode, confirm dialog, alarm
+// popup, STOP (BACK held 2 s from anywhere), dimming and sleep.
+// Not yet: QR code, pixel shift.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +13,8 @@
 #include "esp_log.h"
 #include "esp_task_wdt.h"
 #include "framebuffer.h"
+#include "menu.h"
+#include "settings_access.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "screens.h"
@@ -21,7 +24,7 @@ namespace app {
 static const char* TAG = "ui";
 
 // ------------------------------------------------------------------ input events
-enum class Ev { None, Rotate, Push, PushLong, Confirm, Back, BackLong };
+using gfx::Ev;
 
 struct Button {
     bool stable = false;  // pressed (debounced)
@@ -53,7 +56,7 @@ struct Button {
 };
 
 // ------------------------------------------------------------------ screen state
-enum class Screen { Home, Channel, Confirm, ServiceEnter, Service, All, WifiInfo };
+enum class Screen { Home, Channel, Confirm, ServiceEnter, Service, All };
 
 static Screen s_screen = Screen::All;  // main screen: the whole object
 static int s_sel = 0;        // Home: highlighted channel
@@ -66,6 +69,18 @@ static int s_edit_pct = 0;
 static bool s_alarm_shown = false;
 static Alarm s_alarm;
 static gfx::Framebuffer s_fb;
+
+// The settings menu reaches the firmware through settings_access (lock, NVS, Wi-Fi keys).
+struct AppMenuHost : gfx::MenuHost {
+    void read(const std::function<void(const core::Env&)>& f) override { read_settings(f); }
+    core::Result change(const std::function<core::Result(core::Env&)>& f) override {
+        return change_setting(f);
+    }
+    void reset_learned() override { app::reset_learned(); }
+    bool calibrate_current(float a, char* msg, size_t n) override { return app::calibrate_current(a, msg, n); }
+};
+static AppMenuHost s_menu_host;
+static gfx::Menu s_menu(s_menu_host);
 
 static int field_count(int n) {
     Guard g;
@@ -131,12 +146,32 @@ static void handle(Ev ev, int detents) {
         }
         return;
     }
+    // Settings menu on top of the screens (also over STOP: with every heater off it is the
+    // safest time to change settings). BACK held 2 s is STOP before events get here.
+    if (s_menu.active()) {
+        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) {
+            bool stop_on;
+            {
+                Guard g;
+                stop_on = g_live.stop;
+            }
+            if (stop_on)  // the STOP screen owns CONFIRM; service mode needs it released
+                post_alarm(-1, "SERVICE MODE", "Not during STOP:", "resume first");
+            else
+                s_screen = Screen::ServiceEnter;
+        }
+        return;
+    }
     bool stopped;
     {
         Guard g;
         stopped = g_live.stop;
     }
     if (stopped) {
+        if (ev == Ev::PushLong) {
+            s_menu.open();
+            return;
+        }
         static uint32_t first_con = 0;
         if (ev == Ev::Confirm) {  // two CONFIRMs within 5 s resume
             const uint32_t now = now_ms();
@@ -168,9 +203,6 @@ static void handle(Ev ev, int detents) {
                 s_editing = false;
             }
             break;
-        case Screen::WifiInfo:
-            if (ev != Ev::Rotate) s_screen = Screen::All;
-            break;
         case Screen::All:  // hotplate: turn = setpoint, push = start / stop
             if (ev == Ev::Rotate) {
                 if (!s_sp_pending) s_edit_sp = plate_setpoint();
@@ -198,7 +230,7 @@ static void handle(Ev ev, int detents) {
             } else if (ev == Ev::Back) {
                 s_screen = Screen::Home;  // per-heater list
             } else if (ev == Ev::PushLong) {
-                s_screen = Screen::WifiInfo;
+                s_menu.open();  // settings (Wi-Fi name and password are under Network)
             }
             break;
         case Screen::ServiceEnter:
@@ -255,7 +287,7 @@ static void handle(Ev ev, int detents) {
         case Screen::Confirm:
             if (ev == Ev::Confirm) {
                 if (!set_mode(s_sel, s_edit_mode))
-                    post_alarm(s_sel, "REFUSED", "Channel disabled", "(console: ch N on)");
+                    post_alarm(s_sel, "REFUSED", "Channel not fitted", "(menu: Channels)");
                 s_screen = Screen::Channel;
             } else if (ev == Ev::Back) {
                 s_screen = Screen::Channel;
@@ -303,10 +335,11 @@ static void render(bool blink) {
         Guard g;
         stopped = g_live.stop;
     }
-    if (stopped) {
+    if (s_menu.active()) {
+        s_menu.draw(s_fb, blink);
+    } else if (stopped) {
         gfx::draw_stop(s_fb);
-    } else if (s_screen == Screen::All ||
-               s_screen == Screen::WifiInfo) {
+    } else if (s_screen == Screen::All) {
         gfx::PlateView pv;
         {
             Guard g;
@@ -334,12 +367,6 @@ static void render(bool blink) {
         pv.ready = pv.heating && pv.valid && std::fabs(pv.temp_c - pv.setpoint_c) <= 3.0f;
         pv.blink = blink;
         gfx::draw_plate(s_fb, pv);
-        if (s_screen == Screen::WifiInfo) {
-            char l1[22], l2[22];
-            std::snprintf(l1, sizeof l1, "%s", wifi_on() ? wifi_ssid() : "Wi-Fi is off");
-            std::snprintf(l2, sizeof l2, "%s", wifi_on() ? wifi_pass() : "console: wifi on");
-            gfx::draw_dialog(s_fb, "WI-FI  192.168.4.1", l1, l2, "any key = back");
-        }
     } else if (s_screen == Screen::Service) {
         gfx::draw_service(s_fb, s, ch, s_svc_sel);
     } else if (s_screen == Screen::Home || s_screen == Screen::ServiceEnter) {

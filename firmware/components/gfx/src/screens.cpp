@@ -256,7 +256,7 @@ void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int fiel
     if (g.enabled == 0)
         fb.text(0, 56, "no channel enabled");
     else
-        fb.text(0, 56, "BACK:list hold:Wi-Fi");
+        fb.text(0, 56, "BACK:list hold:menu");
 }
 
 void draw_stop(Framebuffer& fb) {

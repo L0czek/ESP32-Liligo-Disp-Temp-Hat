@@ -31,8 +31,10 @@ void number_text(const core::Info& in, float v, char* buf, size_t n) {
 void row(Framebuffer& fb, int y, const char* label, const char* value) {
     fb.text(1, y, label);
     const int room = (kValueRight - Framebuffer::text_width(label) - 6) / 6;
-    char v[24];
-    std::snprintf(v, sizeof v, "%s", value);
+    char v[24];  // cut to fit: a copy, not snprintf (which warns about the truncation)
+    size_t k = 0;
+    for (; value[k] && k + 1 < sizeof v; ++k) v[k] = value[k];
+    v[k] = 0;
     if (room >= 0 && static_cast<int>(std::strlen(v)) > room) v[room] = 0;
     fb.text(kValueRight - Framebuffer::text_width(v), y, v);
 }
