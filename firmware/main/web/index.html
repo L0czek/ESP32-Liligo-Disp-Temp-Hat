@@ -4,337 +4,626 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Heater controller</title>
+<link rel="preload" href="/font.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
-          --on:#d9480f; --ok:#2b8a3e; --warn:#c92a2a; --acc:#1c64d6; }
+  /* Ubuntu Sans, variable (width 75-100, weight 100-800), subset to Latin; served from flash.
+     The width axis carries the design: readings are condensed like instrument numerals,
+     words stay at normal width. */
+  @font-face { font-family: "Ubuntu Sans"; src: url(/font.woff2) format("woff2");
+               font-weight: 100 800; font-stretch: 75% 100%; font-display: swap; }
+  :root {
+    --enclosure: #e4e8ea;   /* powder-coated case */
+    --panel: #f6f7f7;
+    --ink: #23313b;
+    --steel: #6f808a;
+    --rule: #cdd4d8;
+    --cold: #8fb0c2; --warm: #edae3b; --hot: #dd4f2c;
+    --ready: #2e8b57;
+    --signal: #d11a2a; --collar: #f2c300;   /* STOP only */
+    --focus: #1f6fb2;
+  }
   * { box-sizing: border-box; }
-  [hidden] { display:none !important; }
-  body { margin:0; font:15px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-         background:var(--bg); color:var(--ink); }
-  header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center;
-           padding:12px 16px; background:var(--ink); color:#fff; }
-  header h1 { font-size:17px; margin:0 auto 0 0; font-weight:600; }
-  .meta { display:flex; gap:16px; font-variant-numeric:tabular-nums; }
-  .meta b { font-size:18px; }
-  #conn { font-size:12px; color:#9aa3b2; }
-  main { max-width:900px; margin:0 auto; padding:16px; display:grid; gap:16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
-  .banner { padding:12px 16px; border-radius:10px; font-weight:600; display:none;
-            align-items:center; gap:12px; }
-  .banner.show { display:flex; }
-  .banner.stop { background:var(--warn); color:#fff; }
-  .banner.info { background:#fff3bf; color:#5c4400; }
-  .banner button { margin-left:auto; }
-  .banner.alarms { flex-direction:column; gap:6px; }
-  .alhead, .alrow { display:flex; gap:10px; align-items:center; }
-  .alrow { font-weight:400; border-top:1px solid #e8d48a; padding-top:6px; }
-  .alrow b { min-width:8em; }
-  .all { display:grid; grid-template-columns: 1fr auto; gap:8px 16px; align-items:center; }
-  .big { font-size:44px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .mute { color:var(--mute); }
-  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  input[type=number] { width:84px; padding:7px 8px; font:inherit; border:1px solid var(--line);
-                       border-radius:6px; }
-  button { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid var(--line);
-           background:#fff; cursor:pointer; }
-  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
-  button.heat { background:var(--on); color:#fff; border-color:var(--on); }
-  button.stopbtn { background:var(--warn); color:#fff; border:0; font-weight:700;
-                   padding:10px 20px; letter-spacing:.5px; }
-  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-  th, td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; }
-  th { font-size:12px; color:var(--mute); font-weight:500; text-transform:uppercase; }
-  td.t { font-size:18px; font-weight:600; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px;
-          font-weight:600; background:var(--line); color:var(--mute); }
-  .pill.on { background:var(--on); color:#fff; }
-  .pill.q { background:#ffe8cc; color:#a14a00; }
-  .pill.f { background:var(--warn); color:#fff; }
-  tr.dis td { color:#adb3bd; }
-  #msg { min-height:1.4em; color:var(--warn); }
-  .bar { height:8px; background:var(--line); border-radius:4px; margin-top:10px; overflow:hidden; width:260px; max-width:100%; }
-  #barfill { height:100%; width:0; background:var(--on); transition:width .5s; }
-  .big-btn { font-size:20px; padding:12px 36px; font-weight:700; }
-  .pill.ready { background:var(--ok); color:#fff; }
-  .pill.hot { background:var(--warn); color:#fff; }
-  summary { cursor:pointer; font-weight:600; margin-bottom:8px; }
-  .tabs { display:flex; gap:4px; }
-  .tabs button { background:transparent; color:#c9cfda; border-color:#3a4252; }
-  .tabs button.on { background:#fff; color:var(--ink); border-color:#fff; }
-  .group > summary { font-size:16px; }
-  .group .group { border:0; padding:4px 0 0 12px; margin:0; }
-  .set { display:grid; grid-template-columns: 11em 1fr; gap:6px 12px; align-items:center;
-         padding:6px 0; border-bottom:1px solid var(--line); }
-  .set:last-child { border-bottom:0; }
-  .set .help { grid-column: 1 / -1; font-size:12px; color:var(--mute); margin-top:-2px; }
-  .set .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .set select, .set input[type=text], .set input[type=password] { font:inherit; padding:6px 8px;
-         border:1px solid var(--line); border-radius:6px; }
-  .note { font-size:13px; color:var(--mute); }
-  .note.err { color:var(--warn); }
-  .set.editing { background:#eef4ff; margin:0 -8px; padding:6px 8px; border-radius:6px; }
+  [hidden] { display: none !important; }
+  html { background: var(--enclosure); }
+  body { margin: 0; color: var(--ink); font: 400 16px/1.45 "Ubuntu Sans", system-ui, sans-serif;
+         font-variant-numeric: tabular-nums lining-nums; }
+  .num { font-stretch: 75%; font-weight: 700; letter-spacing: -0.01em; }
+  .quiet { color: var(--steel); }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ------------------------------------------------------------ top line */
+  .top { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 28px; align-items: center;
+         max-width: 1180px; margin: 0 auto; padding: 18px 24px 0; }
+  .name h1 { margin: 0; font-size: 21px; font-weight: 600; line-height: 1.2; }
+  .name .quiet { font-size: 14px; }
+  .meter { display: grid; grid-template-columns: auto auto; gap: 2px 14px; align-items: center;
+           justify-content: end; }
+  .meter .w { font-size: 36px; line-height: 1; }
+  .meter .w small { font-size: 21px; font-weight: 500; }
+  .budget { width: 132px; height: 8px; background: var(--panel); border: 1px solid var(--rule);
+            border-radius: 4px; overflow: hidden; }
+  .budget i { display: block; height: 100%; width: 0; background: var(--ink); }
+  .budget.over i { background: var(--hot); }
+  .meter .sub { grid-column: 1 / -1; text-align: right; font-size: 14px; }
+  .estop { width: 76px; height: 76px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+           background: radial-gradient(circle, var(--signal) 0 27px, #8f0f1b 28px 29px,
+                                       var(--collar) 30px 36px, #b89400 37px);
+           color: #fff; font-weight: 800; font-size: 14px; letter-spacing: .04em; }
+  .estop:active { transform: scale(.97); }
+  nav { max-width: 1180px; margin: 0 auto; padding: 10px 24px 0; display: flex; gap: 4px;
+        border-bottom: 1px solid var(--rule); }
+  nav button { border: 0; background: none; padding: 10px 14px 9px; cursor: pointer;
+               color: var(--steel); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+  nav .link { margin-left: auto; align-self: center; font-size: 14px; }
+  .link.down { color: var(--signal); font-weight: 600; }
+
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 48px; display: grid; gap: 20px; }
+
+  /* ------------------------------------------------------------ banners */
+  .banner { border-radius: 6px; padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 8px 16px;
+            align-items: center; }
+  .banner p { margin: 0; }
+  .banner.stop { background: var(--signal); color: #fff; box-shadow: inset 0 0 0 4px var(--collar); }
+  .banner.stop b { font-size: 21px; }
+  .banner.note { background: var(--panel); border-left: 4px solid var(--warm); }
+  .alarms { background: var(--panel); border-left: 4px solid var(--hot); border-radius: 6px; }
+  .alarms header { display: flex; align-items: center; gap: 16px; padding: 12px 18px; }
+  .alarms header b { margin-right: auto; }
+  .alarm { display: grid; grid-template-columns: 12em 1fr auto; gap: 16px; align-items: center;
+           padding: 10px 18px; border-top: 1px solid var(--rule); }
+
+  .btn { border: 1px solid var(--rule); background: var(--panel); border-radius: 6px;
+         padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--steel); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.go { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn.armed { background: var(--warm); border-color: var(--warm); color: var(--ink); font-weight: 600; }
+  .banner.stop .btn { background: #fff; color: var(--ink); border-color: #fff; }
+
+  /* ------------------------------------------------------------ the object */
+  .object { background: var(--panel); border-radius: 8px; padding: 22px 28px 26px;
+            display: grid; grid-template-columns: 1fr auto; gap: 4px 32px; }
+  .state { display: inline-block; font-weight: 600; font-size: 14px; padding: 3px 10px;
+           border-radius: 4px; background: var(--enclosure); color: var(--steel); }
+  .state.heating { background: var(--hot); color: #fff; }
+  .state.ready { background: var(--ready); color: #fff; }
+  .state.hot { background: var(--hot); color: #fff; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { background: var(--enclosure); color: var(--hot); } }
+  .reading { font-size: clamp(72px, 11vw, 132px); line-height: .9; margin: 6px 0 2px; }
+  .reading.none { font-size: 36px; font-stretch: 100%; font-weight: 500; color: var(--steel);
+                  line-height: 1.2; margin: 18px 0 10px; }
+  .reading.none small { display: none; }
+  .reading small { font-size: .42em; font-weight: 500; vertical-align: .9em; margin-left: 4px; }
+  .facts { font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .facts b { font-weight: 600; color: var(--ink); }
+  .controls { display: grid; gap: 12px; align-content: start; justify-items: end; padding-top: 4px; }
+  .setp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .setp label { font-size: 14px; color: var(--steel); }
+  .setp input { width: 5.2em; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px;
+                background: #fff; font-stretch: 75%; font-weight: 700; font-size: 21px; text-align: right; }
+  .setp input.pending { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .start { font-size: 21px; font-weight: 600; padding: 12px 34px; border-radius: 8px; min-width: 9.5em; }
+
+  /* The scale: ambient to setpoint, every zone on it. */
+  .scale { grid-column: 1 / -1; margin-top: 18px; position: relative; padding-top: var(--lift, 26px); }
+  .track { position: relative; height: 12px; background: var(--enclosure); border-radius: 6px; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; width: 0;
+          background: linear-gradient(90deg, var(--cold), var(--warm) 70%, var(--hot)); }
+  .tick { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--ink); }
+  .zmark { position: absolute; width: 22px; margin-left: -11px; text-align: center; font-size: 13px;
+           font-weight: 700; line-height: 18px; border-radius: 9px; color: #fff; }
+  .zmark::after { content: ""; position: absolute; left: 10px; width: 2px; background: inherit;
+                  top: 18px; height: var(--stem); }
+  .ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--steel);
+          margin-top: 8px; position: relative; }
+  .ends .setlab { position: absolute; transform: translateX(-50%); color: var(--ink); font-weight: 600; }
+  .noscale { grid-column: 1 / -1; font-size: 14px; color: var(--steel); margin-top: 14px; }
+
+  /* ------------------------------------------------------------ zones */
+  .zones { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+  .zcol { background: var(--panel); border-radius: 8px; padding: 4px 0; }
+  .zone { border-top: 1px solid var(--rule); }
+  .zone:first-child { border-top: 0; }
+  .zhead { display: grid; grid-template-columns: 6px 3.2em 1fr 5.4em 7.5em 1.2em; gap: 0 14px;
+           align-items: center; width: 100%; padding: 12px 18px 12px 0; border: 0; background: none;
+           text-align: left; cursor: pointer; }
+  .zhead:hover { background: #eef1f2; }
+  .strip { align-self: stretch; border-radius: 0 3px 3px 0; background: var(--rule); }
+  .zid b { display: block; font-size: 21px; line-height: 1; }
+  .zid span { font-size: 13px; color: var(--steel); }
+  .ztemp { font-size: 36px; line-height: 1; }
+  .ztemp small { font-size: 16px; font-weight: 500; margin-left: 2px; }
+  .ztemp.fault { color: var(--signal); font-size: 24px; font-stretch: 100%; }
+  .zset { font-size: 14px; color: var(--steel); line-height: 1.25; }
+  .zset b { display: block; font-size: 21px; color: var(--ink); font-stretch: 75%; }
+  .zstate { font-size: 14px; line-height: 1.3; }
+  .zstate b { display: block; font-weight: 600; }
+  .zstate .on { color: var(--hot); }
+  .zstate .wait { color: #a76b00; }
+  .chev { color: var(--steel); transition: transform .15s; }
+  .zone.open .chev { transform: rotate(90deg); }
+  .zone.unfitted .zhead { opacity: .5; }
+  .zbody { padding: 4px 18px 18px 26px; display: grid; gap: 14px; }
+  .modes { justify-self: start; display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .modes button { border: 0; background: #fff; padding: 7px 14px; cursor: pointer;
+                  border-left: 1px solid var(--rule); }
+  .modes button:first-child { border-left: 0; }
+  .modes button[aria-pressed=true] { background: var(--ink); color: #fff; }
+  .modes button.armed { background: var(--warm); font-weight: 600; }
+  .zgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 20px;
+           font-size: 14px; }
+  .zgrid div span { display: block; color: var(--steel); font-size: 13px; }
+  .zgrid input { width: 4.6em; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px;
+                 background: #fff; }
+  .zbody a { color: var(--ink); text-underline-offset: 3px; }
+  .msg { min-height: 1.4em; color: var(--signal); font-size: 14px; }
+
+  /* ------------------------------------------------------------ diagnostics, settings */
+  .sheet { background: var(--panel); border-radius: 8px; padding: 18px 24px; }
+  .sheet h2 { font-size: 18px; margin: 0 0 10px; font-weight: 600; }
+  .intro { font-size: 14px; color: var(--steel); max-width: 70ch; margin: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 12px 8px 0; border-top: 1px solid var(--rule); vertical-align: baseline; }
+  th { font-weight: 500; font-size: 13px; color: var(--steel); border-top: 0; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 24px; }
+  .chips div span { display: block; font-size: 13px; color: var(--steel); }
+  .bad { color: var(--signal); font-weight: 600; }
+  .diag { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; align-items: start; }
+
+  details.group { background: var(--panel); border-radius: 8px; padding: 0 24px; }
+  details.group > summary { cursor: pointer; padding: 14px 0; font-size: 18px; font-weight: 600; }
+  details.group details.group { padding: 0 0 0 14px; background: none; border-top: 1px solid var(--rule); border-radius: 0; }
+  details.group details.group > summary { font-size: 16px; padding: 10px 0; }
+  .set { display: grid; grid-template-columns: 12em 1fr; gap: 2px 16px; align-items: center;
+         padding: 10px 0; border-top: 1px solid var(--rule); }
+  .set .help { grid-column: 2; font-size: 13px; color: var(--steel); max-width: 70ch; }
+  .set .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .set .ctl b { font-weight: 600; min-width: 4em; }
+  .set input, .set select { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+  .set.editing { background: #eef1f2; margin: 0 -12px; padding: 10px 12px; border-radius: 6px; }
+  .note { font-size: 13px; color: var(--steel); }
+  .note.err { color: var(--signal); }
+  .groups { display: grid; gap: 12px; }
+
+  @media (max-width: 900px) {
+    .zones, .diag { grid-template-columns: 1fr; gap: 20px; }
+    .object { grid-template-columns: 1fr; }
+    .controls { justify-items: start; grid-auto-flow: column; align-items: center; }
+  }
+  @media (max-width: 600px) {
+    .top { grid-template-columns: 1fr auto; padding: 14px 16px 0; }
+    .meter { grid-column: 1 / -1; grid-row: 2; justify-content: start; }
+    .meter .sub { text-align: left; }
+    .estop { width: 64px; height: 64px;
+             background: radial-gradient(circle, var(--signal) 0 22px, #8f0f1b 23px 24px,
+                                         var(--collar) 25px 30px, #b89400 31px); }
+    nav { padding: 6px 12px 0; overflow-x: auto; overflow-y: hidden; }
+    nav .link { display: none; }
+    main { padding: 16px 12px 40px; }
+    .object { padding: 18px; }
+    .controls { grid-auto-flow: row; justify-items: stretch; }
+    .setp label { flex-basis: 100%; }
+    .setp input { flex: 1; }
+    .zhead { grid-template-columns: 6px 2.6em 1fr 4.6em 6.4em; padding-right: 12px; gap: 0 10px; }
+    .chev { display: none; }
+    .alarm { grid-template-columns: 1fr auto; }
+    .alarm span { grid-column: 1; }
+    .set { grid-template-columns: 1fr; }
+    .set .help { grid-column: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .state.hot { animation: none; }
+    .chev { transition: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Heater controller</h1>
-  <nav class="tabs"><button id="tabhot" class="on" onclick="show('hot')">Heaters</button
-    ><button id="tabdiag" onclick="show('diag')">Diagnostics</button
-    ><button id="tabset" onclick="show('set')">Settings</button></nav>
-  <div class="meta">
-    <span><b id="pw">–</b> W</span><span><b id="amps">–</b> A</span><span><b id="volts">–</b> V</span>
+<div class="top">
+  <div class="name"><h1>Heater controller</h1><span class="quiet" id="where">&nbsp;</span></div>
+  <div class="meter" title="Power the heaters draw now, against the budget they may draw together">
+    <span class="w num"><span id="pw">–</span><small> W</small></span>
+    <span class="budget" id="budget"><i></i></span>
+    <span class="sub quiet"><span id="volts">–</span> V, <span id="amps">–</span> A, budget <span id="bud">–</span> W</span>
   </div>
-  <button class="stopbtn" onclick="post('/api/stop')">STOP</button>
-  <span id="conn">connecting…</span>
-</header>
-<main id="hot">
-  <div id="stopban" class="banner stop">All heaters OFF (STOP)
-    <button onclick="if(confirm('Resume heating?')) post('/api/resume')">Resume</button></div>
-  <div id="svcban" class="banner info">Service mode is active on the front panel. Web control is paused.</div>
-  <div id="alarmban" class="banner info alarms">
-    <div class="alhead"><span id="alarmtxt"></span>
-      <button onclick="post('/api/ack')">Ack all</button></div>
-    <div id="alarmlist"></div></div>
+  <button class="estop" onclick="post('/api/stop')" title="All heaters off now. Resume from this page or the panel.">STOP</button>
+</div>
+<nav role="tablist">
+  <button role="tab" id="tab-heat" aria-selected="true" onclick="show('heat')">Heaters</button>
+  <button role="tab" id="tab-diag" aria-selected="false" onclick="show('diag')">Diagnostics</button>
+  <button role="tab" id="tab-set" aria-selected="false" onclick="show('set')">Settings</button>
+  <span class="link quiet" id="conn">connecting</span>
+</nav>
 
-  <section class="card all">
-    <div>
-      <div><span id="state" class="pill">OFF</span></div>
-      <div class="big"><span id="avg">–</span> °C</div>
-      <div class="mute">set <b id="setshow">–</b> °C · probes <span id="min">–</span>…<span id="max">–</span> °C ·
-        <span id="oncount">–</span> heaters on</div>
-      <div class="bar"><div id="barfill"></div></div>
-    </div>
-    <div style="display:grid; gap:10px; justify-items:end">
-      <div class="row">Setpoint
-        <input id="allset" type="number" min="0" max="1000" step="1">
-        <button class="primary" onclick="setAll()">Set</button></div>
-      <button id="startbtn" class="heat big-btn" onclick="toggleHeat()">Start</button>
-    </div>
+<main id="heat">
+  <div id="stopban" class="banner stop" hidden>
+    <p><b>Stopped.</b> Every heater is off until you resume.</p>
+    <button class="btn" id="resume" onclick="arm(this, 'Resume heating?', () => post('/api/resume'))">Resume</button>
+  </div>
+  <div id="svcban" class="banner note" hidden>
+    <p>Service mode is on at the panel: heaters are switched by hand there, and this page only watches.</p>
+  </div>
+  <section id="alarms" class="alarms" hidden aria-live="polite">
+    <header><b id="alarmtxt"></b><button class="btn" onclick="post('/api/ack')">Acknowledge all</button></header>
+    <div id="alarmlist"></div>
   </section>
 
-  <details class="card">
-    <summary>Details: each heater</summary>
-    <table>
-      <thead><tr><th>Heater</th><th>Temp</th><th title="cold junction: b = between U7 and U8, p = probe, i = MAX31856 internal">Cold junct.</th><th>Setpoint</th><th>State</th><th>Mode</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </details>
-  <div id="msg"></div>
+  <section class="object" aria-label="All heaters">
+    <div>
+      <span id="state" class="state">Off</span>
+      <div class="reading num" id="reading"><span id="avg">–</span><small>°C</small></div>
+      <div class="facts quiet" id="facts"></div>
+    </div>
+    <div class="controls">
+      <div class="setp">
+        <label for="allset">Setpoint, every heater</label>
+        <input id="allset" type="number" min="0" max="1800" step="1" inputmode="numeric">
+        <button class="btn" id="allsetbtn" onclick="setAll()">Set</button>
+      </div>
+      <button id="startbtn" class="btn go start" onclick="toggleHeat()">Start</button>
+    </div>
+    <div class="scale" id="scale">
+      <div class="track"><div class="fill" id="fill"></div><div id="marks"></div></div>
+      <div class="ends"><span id="amb"></span><span class="setlab" id="setlab"></span><span id="top"></span></div>
+    </div>
+    <p class="noscale" id="noscale" hidden>No room temperature: U7 and U8 do not answer (Diagnostics), so there is no scale.</p>
+  </section>
+
+  <section class="zones" aria-label="Each heater">
+    <div class="zcol" id="zcol0"></div>
+    <div class="zcol" id="zcol1"></div>
+  </section>
+  <div class="msg" id="msg" role="status"></div>
 </main>
-<main id="set" hidden>
-  <div class="mute">The same settings as the panel menu (hold the knob) and the console (<code>settings</code>).
-    Changes apply at once unless marked <i>after reboot</i>.</div>
-  <div id="settings">loading…</div>
-</main>
+
 <main id="diag" hidden>
-  <div class="mute">What the sensors and chips report, live: the same as the panel's Diagnostics
-    pages. Each thermocouple's reading and cold junction are in the Heaters tab's Details.</div>
-  <section class="card"><h3>1-Wire sensors (DS18B20)</h3>
-    <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
-    <tbody id="dow"></tbody></table></section>
-  <section class="card"><h3>Power and chips</h3><div id="dpw"></div></section>
+  <p class="intro">What the sensors and chips report, live: the panel's Diagnostics pages. Each
+    heater's own reading and cold junction are under Heaters (open a heater).</p>
+  <div class="diag">
+    <section class="sheet"><h2>1-Wire sensors</h2>
+      <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
+      <tbody id="dow"></tbody></table></section>
+    <section class="sheet"><h2>Power and chips</h2><div class="chips" id="dchips"></div></section>
+  </div>
 </main>
+
+<main id="set" hidden>
+  <p class="intro">The panel menu's settings (hold the knob) and the console's (<code>settings</code>).
+    A change applies at once, except where marked “after a reboot”.</p>
+  <div id="settings" class="groups">loading</div>
+</main>
+
 <script>
 const $ = id => document.getElementById(id);
-let editing = false;  // do not overwrite inputs while the user types
-document.addEventListener('focusin', e => { if (e.target.type === 'number') editing = true; });
-document.addEventListener('focusout', () => { editing = false; });
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k !== null && k !== undefined && k !== '') e.append(k);
+  return e;
+};
+const fmt = (v, d = 0) => v === null || v === undefined ? '–' : v.toFixed(d);
+let last = null;          // the last /api/status
+let view = 'heat';
+
+// A second click within 4 s confirms, as CONFIRM twice on the panel.
+function arm(btn, question, act) {
+  if (btn.dataset.armed) { clearTimeout(+btn.dataset.armed); delete btn.dataset.armed;
+    btn.classList.remove('armed'); btn.textContent = btn.dataset.text; act(); return; }
+  btn.dataset.text = btn.textContent;
+  btn.textContent = question;
+  btn.classList.add('armed');
+  btn.dataset.armed = setTimeout(() => { delete btn.dataset.armed; btn.classList.remove('armed');
+                                         btn.textContent = btn.dataset.text; }, 4000);
+}
 
 async function post(url) {
   try {
     const r = await fetch(url, { method: 'POST' });
     const j = await r.json();
-    $('msg').textContent = j.ok ? '' : (j.msg || 'refused');
-  } catch (e) { $('msg').textContent = 'no connection'; }
+    $('msg').textContent = j.ok ? '' : (j.msg || 'Refused');
+  } catch (e) { $('msg').textContent = 'No connection to the controller'; }
   refresh();
 }
+
+// ---------------------------------------------------------------- all heaters
+// As the panel's main screen: the setpoint of the first fitted heater, the average of the
+// fitted probes, READY within 3 °C, HOT above 50 °C on any probe.
+let setPending = false;
 function setAll() {
   const v = $('allset').value;
-  if (v !== '') post('/api/all?set=' + encodeURIComponent(v));
+  if (v === '') return;
+  setPending = false;
+  $('allset').classList.remove('pending');
+  post('/api/all?set=' + encodeURIComponent(v));
 }
+$('allset').addEventListener('input', () => { setPending = true; $('allset').classList.add('pending'); });
+$('allset').addEventListener('keydown', e => {
+  if (e.key === 'Enter') setAll();
+  if (e.key === 'Escape') { setPending = false; $('allset').classList.remove('pending'); render(last); }
+});
 let heating = false;
-function toggleHeat() {
-  if (heating) post('/api/all?mode=off');
-  else if (confirm('Start heating to ' + $('setshow').textContent + ' °C?')) post('/api/all?mode=auto');
-}
-function setCh(n) {
-  const v = $('set' + n).value;
-  if (v !== '') post('/api/ch?n=' + n + '&set=' + encodeURIComponent(v));
-}
-const fmt = (v, d = 0) => v === null || v === undefined ? '–' : v.toFixed(d);
+function toggleHeat() { post('/api/all?mode=' + (heating ? 'off' : 'auto')); }
 
-function state(c) {
-  if (c.fault) return '<span class="pill f">' + c.fault + '</span>';
-  if (c.relay) return '<span class="pill on">ON</span>';
-  if (c.queue) return '<span class="pill q">waiting #' + c.queue + '</span>';
-  return '<span class="pill">off</span>';
+function ambientOf(s) {
+  const t = s.cj_top, b = s.cj_bottom;
+  if (t == null && b == null) return null;
+  return t == null ? b : b == null ? t : (t + b) / 2;
+}
+// Heat colour of a reading: cold at ambient, amber towards the setpoint, hot at and above it.
+function heat(temp, amb, set) {
+  if (temp == null) return 'var(--rule)';
+  const span = set - (amb ?? 20);
+  const f = span > 0 ? (temp - (amb ?? 20)) / span : (temp >= set ? 1 : 0);
+  return f >= .97 ? 'var(--hot)' : f >= .5 ? 'var(--warm)' : 'var(--cold)';
 }
 
 function render(s) {
+  if (!s) return;
   $('pw').textContent = fmt(s.power_w, 0);
-  $('amps').textContent = fmt(s.amps, 2);
   $('volts').textContent = fmt(s.bus_v, 1);
-  $('stopban').classList.toggle('show', s.stop);
-  $('svcban').classList.toggle('show', s.service);
-  // The same unacknowledged list as the panel's Alarms menu, newest first.
-  const al = s.alarm_list || [];
-  $('alarmban').classList.toggle('show', al.length > 0);
-  $('alarmtxt').textContent = al.length + (al.length === 1 ? ' unacknowledged alarm' : ' unacknowledged alarms');
-  const key = al.map(a => a.id).join(',');
-  if ($('alarmlist').dataset.key !== key) {  // rebuild only when the list changed
-    $('alarmlist').dataset.key = key;
-    $('alarmlist').replaceChildren(...al.map(a => {
-      const row = document.createElement('div');
-      row.className = 'alrow';
-      const t = document.createElement('b');
-      t.textContent = a.title;
-      const d = document.createElement('span');
-      d.textContent = [a.line1, a.line2].filter(x => x).join(' · ');
-      const b = document.createElement('button');
-      b.textContent = 'Ack';
-      b.onclick = () => post('/api/ack?id=' + a.id);
-      row.append(t, d, b);
-      return row;
-    }));
-  }
+  $('amps').textContent = fmt(s.amps, 2);
+  $('bud').textContent = fmt(s.budget_w, 0);
+  const pf = s.budget_w > 0 ? s.power_w / s.budget_w : 0;
+  $('budget').firstChild.style.width = Math.max(0, Math.min(1, pf)) * 100 + '%';
+  $('budget').classList.toggle('over', pf > 1);
+  $('where').textContent = location.host + (s.addr && !location.host.startsWith(s.addr) ? ', ' + s.addr : '');
 
-  const en = s.ch.filter(c => c.enabled);
-  const t = en.filter(c => c.temp !== null).map(c => c.temp);
-  const all = s.ch.filter(c => c.temp !== null).map(c => c.temp);
-  const avg = t.length ? t.reduce((a, b) => a + b, 0) / t.length : null;
-  const set = en.length ? en[0].set : null;
-  heating = en.some(c => c.mode !== 'off');
-  const hot = all.length && Math.max(...all) >= 50;
+  $('stopban').hidden = !s.stop;
+  $('svcban').hidden = !s.service;
+  renderAlarms(s.alarm_list || []);
+
+  const fitted = s.ch.filter(c => c.enabled);
+  const temps = fitted.filter(c => c.temp !== null).map(c => c.temp);
+  const anyTemps = s.ch.filter(c => c.temp !== null).map(c => c.temp);
+  const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+  const set = fitted.length ? fitted[0].set : null;
+  const amb = ambientOf(s);
+  heating = fitted.some(c => c.mode !== 'off');
+  const hot = anyTemps.length && Math.max(...anyTemps) >= 50;
   const ready = heating && avg !== null && set !== null && Math.abs(avg - set) <= 3;
   const st = $('state');
-  st.textContent = heating ? (ready ? 'READY' : 'HEATING') : (hot ? 'HOT' : 'OFF');
-  st.className = 'pill ' + (heating ? (ready ? 'ready' : 'on') : (hot ? 'hot' : ''));
-  $('avg').textContent = avg === null ? '–' : avg.toFixed(0);
-  $('setshow').textContent = set === null ? '–' : set.toFixed(0);
-  $('min').textContent = t.length ? Math.min(...t).toFixed(0) : '–';
-  $('max').textContent = t.length ? Math.max(...t).toFixed(0) : '–';
-  $('oncount').textContent = en.filter(c => c.relay).length + ' / ' + en.length;
-  $('barfill').style.width = (avg !== null && set ? Math.max(0, Math.min(1, avg / set)) * 100 : 0) + '%';
+  st.textContent = heating ? (ready ? 'Ready' : 'Heating') : (hot ? 'Hot' : 'Off');
+  st.className = 'state ' + (heating ? (ready ? 'ready' : 'heating') : (hot ? 'hot' : ''));
+  $('avg').textContent = avg === null ? (fitted.length ? 'No reading' : 'No heater fitted') : avg.toFixed(0);
+  $('reading').classList.toggle('none', avg === null);
+  const on = fitted.filter(c => c.relay).length, waiting = fitted.filter(c => c.queue).length;
+  const facts = [];
+  if (!fitted.length) facts.push('No heater is fitted: Settings, Channels, Fitted.');
+  else {
+    facts.push(el('span', {}, 'average of ', el('b', { textContent: temps.length }), ' of ' + fitted.length + ' probes'));
+    if (temps.length > 1) facts.push(el('span', {}, 'spread ', el('b', { textContent: Math.min(...temps).toFixed(0) + '–' + Math.max(...temps).toFixed(0) + ' °C' })));
+    facts.push(el('span', {}, el('b', { textContent: on }), ' on' + (waiting ? ', ' : ''), waiting ? el('b', { textContent: waiting }) : '', waiting ? ' waiting for power' : ''));
+  }
+  $('facts').replaceChildren(...facts);
+  if (!setPending && document.activeElement !== $('allset') && set !== null) $('allset').value = set;
   const b = $('startbtn');
-  b.textContent = heating ? 'Stop' : 'Start';
-  b.className = (heating ? '' : 'heat ') + 'big-btn';
-  b.disabled = !en.length || s.stop || s.service;
-  if (!editing && en.length && $('allset').value === '') $('allset').value = set;
+  b.textContent = heating ? 'Stop heating' : 'Start heating';
+  b.classList.toggle('go', !heating);
+  b.disabled = !fitted.length || s.stop || s.service;
 
-  if (editing) return;
-  $('rows').innerHTML = s.ch.map(c => `
-    <tr class="${c.enabled ? '' : 'dis'}">
-      <td><b>K${c.n + 1}</b> <span class="mute">TC${c.n}</span></td>
-      <td class="t">${fmt(c.temp, 1)}${c.temp === null ? '' : ' °C'}</td>
-      <td class="mute">${c.cj === null || c.cj === undefined ? '–' : fmt(c.cj, 1) + ' ' + ({ board: 'b', probe: 'p', internal: 'i' }[c.cj_src] || '')}</td>
-      <td><input id="set${c.n}" type="number" min="0" max="${c.max}" value="${c.set}"
-                 onchange="setCh(${c.n})"> <span class="mute">max ${c.max}</span></td>
-      <td>${state(c)}</td>
-      <td>${c.mode === 'auto'
-        ? `<button onclick="post('/api/ch?n=${c.n}&mode=off')">Stop</button> <span class="mute">auto</span>`
-        : `<button ${c.enabled ? '' : 'disabled'} onclick="if(confirm('Heat K${c.n + 1}?')) post('/api/ch?n=${c.n}&mode=auto')">Heat</button>`}</td>
-    </tr>`).join('');
+  renderScale(fitted, avg, set, amb);
+  renderZones(s, amb);
 }
 
-// Diagnostics tab: rebuilt from every status poll (1 s).
-function cells(...v) {
-  const tr = document.createElement('tr');
-  for (const x of v) { const td = document.createElement('td'); td.textContent = x; tr.append(td); }
-  return tr;
+function renderScale(fitted, avg, set, amb) {
+  const show = amb !== null && set !== null && fitted.length;
+  $('scale').hidden = !show;
+  $('noscale').hidden = !(fitted.length && amb === null);
+  if (!show) return;
+  const temps = fitted.filter(c => c.temp !== null).map(c => c.temp);
+  const lo = Math.min(amb, ...temps);
+  const hi = Math.max(set, ...temps) + Math.max(4, (set - lo) * .06);
+  const x = t => (t - lo) / (hi - lo) * 100;
+  // The fill is the panel's bar: ambient to the average, full at the setpoint.
+  const f = avg === null ? 0 : set > amb ? Math.max(0, Math.min(1, (avg - amb) / (set - amb))) : (avg >= set ? 1 : 0);
+  $('fill').style.left = x(amb) + '%';
+  $('fill').style.width = f * (x(set) - x(amb)) + '%';
+  // Zone markers above the track; close ones stack in rows so none hides another.
+  const w = $('scale').clientWidth || 800;
+  const rows = [];
+  const marks = fitted.filter(c => c.temp !== null).sort((a, b) => a.temp - b.temp).map(c => {
+    const px = x(c.temp) / 100 * w;
+    let r = 0;
+    while (rows[r] !== undefined && px - rows[r] < 26) r++;
+    rows[r] = px;
+    return el('span', { className: 'zmark', textContent: 'K' + (c.n + 1),
+      title: 'K' + (c.n + 1) + ' (TC' + c.n + '): ' + c.temp.toFixed(1) + ' °C',
+      style: `left:${x(c.temp)}%; top:${-26 - r * 20}px; --stem:${8 + r * 20}px; background:${heat(c.temp, amb, set)}` });
+  });
+  marks.forEach(m => m.style.width = m.textContent.length > 2 ? '28px' : '24px');
+  $('scale').style.setProperty('--lift', 26 + (rows.length - 1) * 20 + 'px');
+  $('marks').replaceChildren(el('div', { className: 'tick', style: `left:${x(set)}%`, title: 'Setpoint' }), ...marks);
+  $('amb').textContent = amb.toFixed(0) + ' °C room (U7, U8)';
+  $('setlab').textContent = 'set ' + set.toFixed(0) + ' °C';
+  $('setlab').style.left = x(set) + '%';
+  $('top').textContent = '';
 }
+
+// ---------------------------------------------------------------- each heater
+// A row is the panel's heater-list tile (temperature, setpoint or state); opened, it is the
+// heater's own screen (setpoint, OFF / AUTO / MAN, output, power, cold junction).
+const openZones = new Set();
+let zoneEditing = false;     // an input in an open heater has focus: do not rebuild it
+const CJ = { board: 'U7, U8', probe: 'its probe', internal: 'MAX31856 sensor' };
+
+function zoneState(c) {
+  if (!c.enabled) return [el('b', { textContent: 'Not fitted' })];
+  if (c.fault) return [el('b', { textContent: 'Fault', className: 'bad' }), c.alarm ? 'alarm open' : ''];
+  const mode = c.mode === 'auto' ? 'Auto' : c.mode === 'manual' ? 'Manual ' + c.manual + ' %' : 'Off';
+  const now = c.relay ? el('span', { className: 'on', textContent: 'on, ' + c.power_w + ' W' })
+            : c.queue ? el('span', { className: 'wait', textContent: 'waiting #' + c.queue })
+            : c.mode === 'off' ? '' : 'idle';
+  return [el('b', { textContent: mode }), now];
+}
+
+function zoneRow(c, amb) {
+  const open = openZones.has(c.n);
+  const temp = c.fault ? el('span', { className: 'ztemp fault', textContent: c.fault })
+             : el('span', { className: 'ztemp num' }, c.temp === null ? '–' : c.temp.toFixed(1),
+                  c.temp === null ? '' : el('small', { textContent: '°C' }));
+  const head = el('button', { className: 'zhead', ariaExpanded: open,
+                              onclick: () => { open ? openZones.delete(c.n) : openZones.add(c.n); render(last); } },
+    el('span', { className: 'strip', style: c.enabled ? `background:${c.fault ? 'var(--signal)' : heat(c.temp, amb, c.set)}` : '' }),
+    el('span', { className: 'zid' }, el('b', { className: 'num', textContent: 'K' + (c.n + 1) }), el('span', { textContent: 'TC' + c.n })),
+    temp,
+    el('span', { className: 'zset' }, 'set', el('b', { textContent: c.set + ' °C' })),
+    el('span', { className: 'zstate' }, ...zoneState(c)),
+    el('span', { className: 'chev', ariaHidden: true, textContent: '›' }));
+  const z = el('div', { className: 'zone' + (open ? ' open' : '') + (c.enabled ? '' : ' unfitted') }, head);
+  if (open) z.append(zoneBody(c));
+  return z;
+}
+
+function zoneBody(c) {
+  const modes = el('div', { className: 'modes', role: 'group', ariaLabel: 'Mode' });
+  for (const [m, label] of [['off', 'Off'], ['auto', 'Auto'], ['manual', 'Manual']]) {
+    const b = el('button', { textContent: label, ariaPressed: c.mode === m, disabled: !c.enabled && m !== 'off' });
+    b.onclick = () => {
+      if (c.mode === m) return;
+      if (m === 'off') return post(`/api/ch?n=${c.n}&mode=off`);
+      arm(b, 'Heat K' + (c.n + 1) + '?', () => post(`/api/ch?n=${c.n}&mode=${m}`));  // the panel asks too
+    };
+    modes.append(b);
+  }
+  const num = (key, value, min, max, step, url) => {
+    const i = el('input', { type: 'number', value, min, max, step, inputmode: 'numeric' });
+    i.onfocus = () => zoneEditing = true;
+    i.onblur = () => zoneEditing = false;
+    i.onchange = () => { zoneEditing = false; url(i.value); };
+    return i;
+  };
+  const setIn = num('set', c.set, 0, c.max, 1, v => post(`/api/ch?n=${c.n}&set=${encodeURIComponent(v)}`));
+  const manIn = num('manual', c.manual, 0, 100, 5, v => saveSetting(`ch${c.n}.manual`, v));
+  const cj = c.cj == null ? '–' : c.cj.toFixed(1) + ' °C';
+  return el('div', { className: 'zbody' }, modes,
+    el('div', { className: 'zgrid' },
+      el('div', {}, el('span', { textContent: 'Setpoint, max ' + c.max + ' °C' }), setIn, ' °C'),
+      el('div', {}, el('span', { textContent: 'Manual duty' }), manIn, ' %'),
+      el('div', {}, el('span', { textContent: c.mode === 'manual' ? 'Output (set)' : 'Output (last minutes)' }), c.duty + ' %'),
+      el('div', {}, el('span', { textContent: 'Power now' }), c.power_w + ' W'),
+      el('div', {}, el('span', { textContent: 'Cold junction' }), cj + ' from ' + (CJ[c.cj_src] || c.cj_src)),
+      el('div', {}, el('span', { textContent: 'Type, limits' }), el('a', { href: '#', textContent: 'Settings for K' + (c.n + 1),
+        onclick: e => { e.preventDefault(); openGroups.add('Channels'); openGroups.add('Channels/TC' + c.n); show('set'); } }))));
+}
+
+function renderZones(s, amb) {
+  if (zoneEditing) return;
+  $('zcol0').replaceChildren(...s.ch.slice(0, 4).map(c => zoneRow(c, amb)));
+  $('zcol1').replaceChildren(...s.ch.slice(4).map(c => zoneRow(c, amb)));
+}
+
+function renderAlarms(al) {
+  $('alarms').hidden = !al.length;
+  $('alarmtxt').textContent = al.length === 1 ? 'One alarm to acknowledge' : al.length + ' alarms to acknowledge';
+  const key = al.map(a => a.id).join(',');
+  if ($('alarmlist').dataset.key === key) return;
+  $('alarmlist').dataset.key = key;
+  $('alarmlist').replaceChildren(...al.map(a => el('div', { className: 'alarm' },
+    el('b', { textContent: a.title }),
+    el('span', { textContent: [a.line1, a.line2].filter(x => x).join('. ') }),  // the panel's two lines
+    el('button', { className: 'btn', textContent: 'Acknowledge', onclick: () => post('/api/ack?id=' + a.id) }))));
+}
+
+// ---------------------------------------------------------------- diagnostics
 function renderDiag(s) {
-  const t = c => c === null || c === undefined ? '--' : c.toFixed(2) + ' °C';
-  $('dow').replaceChildren(...(s.ow || []).map(o =>
-    cells(o.id, t(o.c), o.role || '-', o.fails ? o.fails : 'none', o.rom)));
-  if (!(s.ow || []).length) $('dow').replaceChildren(cells('no DS18B20 found'));
+  const t = c => c == null ? '–' : c.toFixed(2) + ' °C';
+  const ow = s.ow || [];
+  $('dow').replaceChildren(...(ow.length ? ow.map(o => el('tr', {},
+    el('td', { textContent: o.id }), el('td', { textContent: t(o.c) }), el('td', { textContent: o.role || 'not used' }),
+    el('td', { textContent: o.fails || 'none', className: o.fails ? 'bad' : '' }), el('td', { className: 'quiet', textContent: o.rom })))
+    : [el('tr', {}, el('td', { colSpan: 5, textContent: 'No DS18B20 answers on the 1-Wire bus.' }))]));
   const ch = s.chips || {};
-  const ok = b => b ? 'ok' : 'NOT ANSWERING';
-  $('dpw').textContent = `${fmt(s.bus_v, 2)} V · ${fmt(s.amps, 2)} A · ${fmt(s.power_w, 1)} W   |   ` +
-    `INA226 ${ok(ch.ina226)} · MAX31856 ${ok(ch.max31856)} · PCF8574 ${ok(ch.pcf8574)} · ` +
-    `display ${ok(ch.display)}   |   IP ${s.addr || ''}`;
+  const item = (name, v) => el('div', {}, el('span', { textContent: name }), v);
+  const ok = b => b ? 'answers' : el('span', { className: 'bad', textContent: 'does not answer' });
+  $('dchips').replaceChildren(
+    item('Supply', `${fmt(s.bus_v, 2)} V, ${fmt(s.amps, 2)} A, ${fmt(s.power_w, 1)} W`),
+    item('INA226 (current)', ok(ch.ina226)), item('MAX31856 (thermocouples)', ok(ch.max31856)),
+    item('PCF8574 (buttons, LED)', ok(ch.pcf8574)), item('Display', ok(ch.display)),
+    item('Network address', s.addr || '–'),
+    item('Running for', uptime(s.uptime_s)));
+}
+function uptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return (d ? d + ' d ' : '') + (d || h ? h + ' h ' : '') + m + ' min';
 }
 
+let failures = 0;
 async function refresh() {
   try {
     const r = await fetch('/api/status', { cache: 'no-store' });
-    const s = await r.json();
-    render(s);
-    renderDiag(s);
+    last = await r.json();
+    render(last);
+    renderDiag(last);
+    failures = 0;
     $('conn').textContent = 'live';
-  } catch (e) { $('conn').textContent = 'no connection'; }
+    $('conn').classList.remove('down');
+  } catch (e) {
+    if (++failures > 2) { $('conn').textContent = 'no connection'; $('conn').classList.add('down'); }
+  }
 }
-// ---------------------------------------------------------------- settings view
-// Rows show their value with an Edit button; editing opens an input for that one row.
-// The view refreshes every 2 s (changes from the panel or console show up), but never
-// while a row is being edited, so nothing typed is lost.
-let view = 'hot';
-let lastList = null;
-let editKey = null;   // the row being edited, or null
-const openGroups = new Set(['Channels']);
-const notes = {};     // key -> {text, err, until}
 
 function show(v) {
   view = v;
-  $('hot').hidden = v !== 'hot';
-  $('set').hidden = v !== 'set';
-  $('diag').hidden = v !== 'diag';
-  $('tabhot').classList.toggle('on', v === 'hot');
-  $('tabset').classList.toggle('on', v === 'set');
-  $('tabdiag').classList.toggle('on', v === 'diag');
+  for (const id of ['heat', 'diag', 'set']) {
+    $(id).hidden = v !== id;
+    $('tab-' + id).setAttribute('aria-selected', v === id);
+  }
   if (v === 'set') loadSettings();
 }
+
+// ---------------------------------------------------------------- settings
+// Rows show their value with an Edit button; editing opens an input for that one row. The
+// view refreshes every 2 s (changes from the panel or console show up), never while a row is
+// being edited, so nothing typed is lost.
+let lastList = null;
+let editKey = null;
+const openGroups = new Set(['Channels']);
+const notes = {};
 
 async function loadSettings() {
   try {
     const r = await fetch('/api/settings', { cache: 'no-store' });
     lastList = await r.json();
     if (!editKey) renderSettings();
-  } catch (e) { if (!lastList) $('settings').textContent = 'no connection'; }
+  } catch (e) { if (!lastList) $('settings').textContent = 'No connection to the controller'; }
 }
 setInterval(() => { if (view === 'set' && !editKey) loadSettings(); }, 2000);
 
 function note(key, text, err) { notes[key] = { text, err, until: Date.now() + 8000 }; }
-
 async function send(url, body) {
   try {
     const r = await fetch(url, body === undefined ? { method: 'POST' } : { method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
     return await r.json();
-  } catch (e) { return { ok: false, msg: 'no connection' }; }
+  } catch (e) { return { ok: false, msg: 'No connection to the controller' }; }
 }
-
-async function setSetting(key, value) {
+async function saveSetting(key, value) {
   const j = await send('/api/set', 'key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(value));
-  note(key, j.ok ? (j.reboot ? 'saved, applies after a reboot' : 'saved') : (j.msg || 'refused'), !j.ok);
+  if (!j.ok) $('msg').textContent = j.msg || 'Refused';
+  return j;
+}
+async function setSetting(key, value) {
+  const j = await saveSetting(key, value);
+  note(key, j.ok ? (j.reboot ? 'Saved, applies after a reboot' : 'Saved') : (j.msg || 'Refused'), !j.ok);
   editKey = null;
   loadSettings();
 }
-
 async function action(url, key) {
   const j = await send(url);
-  note(key, j.msg || (j.ok ? 'done' : 'refused'), !j.ok);
+  note(key, j.msg || (j.ok ? 'Done' : 'Refused'), !j.ok);
   editKey = null;
   loadSettings();
 }
-
 function edit(key) { editKey = key; renderSettings(); }
 function cancelEdit() { editKey = null; renderSettings(); loadSettings(); }
-
-const el = (tag, props = {}, ...kids) => {
-  const e = Object.assign(document.createElement(tag), props);
-  for (const k of kids) e.append(k);
-  return e;
-};
 const unitText = u => u === 'C' ? '°C' : u;
 
 function group(name, path) {
-  const d = el('details', { className: 'card group' }, el('summary', { textContent: name }));
+  const d = el('details', { className: 'group' }, el('summary', { textContent: name }));
   d.open = openGroups.has(path);
   d.addEventListener('toggle', () => d.open ? openGroups.add(path) : openGroups.delete(path));
   return d;
 }
-
-// The input for one setting while it is edited, and how to read its value.
 function editor(s) {
   let input, read;
   if (s.kind === 'number') {
@@ -344,53 +633,49 @@ function editor(s) {
     input = el('select');
     s.choices.forEach((c, n) => input.append(el('option', { value: n, textContent: c, selected: n === s.index })));
     read = () => s.choices[input.value].split(' ')[0];  // a sensor goes by its id
-  } else {  // text
+  } else {
     input = el('input', { type: 'text', value: s.value, minLength: s.min, maxLength: s.max,
                           autocomplete: 'off', spellcheck: false });
     read = () => input.value;
   }
   return [input, read];
 }
-
 function editRow(key, input, read, extra = [], save = () => setSetting(key, read())) {
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') save();
     if (e.key === 'Escape') cancelEdit();
   });
   setTimeout(() => input.focus(), 0);
-  return [input, ...extra, el('button', { className: 'primary', textContent: 'Save', onclick: save }),
-          el('button', { textContent: 'Cancel', onclick: cancelEdit })];
+  return [input, ...extra, el('button', { className: 'btn go', textContent: 'Save', onclick: save }),
+          el('button', { className: 'btn', textContent: 'Cancel', onclick: cancelEdit })];
 }
-
 function controls(s) {
   if (editKey === s.key) {
     const [input, read] = editor(s);
-    return editRow(s.key, input, read, s.unit ? [el('span', { className: 'mute', textContent: unitText(s.unit) })] : []);
+    return editRow(s.key, input, read, s.unit ? [el('span', { className: 'quiet', textContent: unitText(s.unit) })] : []);
   }
-  if (s.kind === 'toggle')  // one click, and the button says what it does
+  if (s.kind === 'toggle')
     return [el('b', { textContent: s.value }),
-            el('button', { textContent: s.index ? 'Switch off' : 'Switch on', disabled: !!editKey,
+            el('button', { className: 'btn', textContent: s.index ? 'Switch off' : 'Switch on', disabled: !!editKey,
                            onclick: () => setSetting(s.key, s.index ? 'off' : 'on') })];
   const shown = s.kind === 'number' ? (s.value === 'never' ? 'never' : s.num + (s.unit ? ' ' + unitText(s.unit) : ''))
               : s.kind === 'choice' ? s.choices[s.index] ?? s.value : s.value;
   const v = el('b', { textContent: shown });
   if (s.kind === 'info') return [v];
-  return [v, el('button', { textContent: 'Edit', disabled: !!editKey, onclick: () => edit(s.key) })];
+  return [v, el('button', { className: 'btn', textContent: 'Edit', disabled: !!editKey, onclick: () => edit(s.key) })];
 }
-
 function row(label, ctl, key, help) {
   const n = notes[key];
-  const note = n && n.until > Date.now() ? el('span', { className: 'note' + (n.err ? ' err' : ''), textContent: n.text }) : '';
+  const nt = n && n.until > Date.now() ? el('span', { className: 'note' + (n.err ? ' err' : ''), textContent: n.text }) : '';
   return el('div', { className: 'set' + (editKey === key ? ' editing' : '') }, el('div', { textContent: label }),
-            el('div', { className: 'ctl' }, ...ctl, note),
+            el('div', { className: 'ctl' }, ...ctl, nt),
             help ? el('div', { className: 'help', textContent: help }) : '');
 }
-
 function renderSettings() {
   if (!lastList) return;
   const root = $('settings');
   root.replaceChildren();
-  const groups = new Map();  // "Channels" -> Map("TC2" -> [settings]); others -> Map("" -> [...])
+  const groups = new Map();
   for (const s of lastList) {
     const [g, sub = ''] = s.group.split('/');
     if (!groups.has(g)) groups.set(g, new Map());
@@ -401,7 +686,7 @@ function renderSettings() {
   for (const [g, subs] of groups) {
     const gd = group(g, g);
     for (const [sub, items] of subs) {
-      const box = sub ? group(sub + ' (K' + (+sub.slice(2) + 1) + ')', g + '/' + sub) : gd;
+      const box = sub ? group('K' + (+sub.slice(2) + 1) + ' (' + sub + ')', g + '/' + sub) : gd;  // as the heater rows
       for (const s of items) box.append(row(s.label + (s.reboot ? ' *' : ''), controls(s), s.key, s.help));
       if (sub) gd.append(box);
     }
@@ -410,21 +695,21 @@ function renderSettings() {
       if (editKey === 'cal') {
         const a = el('input', { type: 'number', min: 0, step: 0.01, placeholder: 'meter A' });
         ctl = editRow('cal', a, () => a.value,
-          [el('span', { className: 'mute', textContent: 'A on a meter, with current flowing' })],
+          [el('span', { className: 'quiet', textContent: 'A on a meter, with current flowing' })],
           () => a.value && action('/api/action?name=calibrate&amps=' + encodeURIComponent(a.value), 'cal'));
       } else {
-        ctl = [el('button', { textContent: 'Calibrate…', disabled: !!editKey, onclick: () => edit('cal') })];
+        ctl = [el('button', { className: 'btn', textContent: 'Calibrate', disabled: !!editKey, onclick: () => edit('cal') })];
       }
       gd.append(row('Calibrate current', ctl, 'cal'));
     }
     if (g === 'Power') {
-      const b = el('button', { textContent: 'Reset learned powers', disabled: !!editKey,
-        onclick: () => confirm('Forget every heater\'s learned power?') && action('/api/action?name=reset_learned', 'reset') });
+      const b = el('button', { className: 'btn', textContent: 'Reset learned powers', disabled: !!editKey });
+      b.onclick = () => arm(b, 'Forget every heater’s learned power?', () => action('/api/action?name=reset_learned', 'reset'));
       gd.append(row('Learned powers', [b], 'reset'));
     }
     root.append(gd);
   }
-  root.append(el('div', { className: 'note', textContent: '* applies after a reboot' }));
+  root.append(el('p', { className: 'note', textContent: '* applies after a reboot' }));
 }
 
 refresh();

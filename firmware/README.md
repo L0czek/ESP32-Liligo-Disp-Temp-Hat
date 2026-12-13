@@ -404,6 +404,9 @@ Done:
   default `hat`); the IP and connection state are under Network in the panel menu and in
   the console `wifi` command. Changes apply after a reboot; no automatic fallback to the
   access point (switch Mode back on the panel). Clear a text setting with `set <key> ""`.
+  The page (`main/web/index.html`) has no outside resources, so it works without internet
+  in AP mode; its typeface is Ubuntu Sans (Ubuntu Font Licence), subset to Latin, in
+  `main/web/font.woff2` (36 KB), served from flash with a week's cache.
 - **Settings everywhere**: every setting is described once in `core/setting_table`
   (key, label, unit, range, rules) and edited from the panel menu (hold push on the
   main screen, UI.md 5), the web page's Settings tab and the console (`settings`, `get`,

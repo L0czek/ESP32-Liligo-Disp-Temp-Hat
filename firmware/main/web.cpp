@@ -3,9 +3,10 @@
 // home network (settings wifi.mode / wifi.home / wifi.home_pass). Both announce
 // http://<wifi.hostname>.local/ by mDNS. Wi-Fi settings live in NVS "wifi", apply after reboot.
 //   /                            page (main/web/index.html, embedded)
+//   /font.woff2                  the page's typeface (main/web/font.woff2, embedded)
 //   GET  /api/status             JSON snapshot
 //   POST /api/all?set=C | ?mode=auto|off
-//   POST /api/ch?n=N&set=C | &mode=auto|off
+//   POST /api/ch?n=N&set=C | &mode=auto|manual|off (manual duty: /api/set chN.manual)
 //   POST /api/stop, /api/resume, /api/ack
 //   GET  /api/settings           every setting of the settings table, with value and range
 //   POST /api/set                form body key=..&value=..  -> {"ok","msg","reboot"}
@@ -34,6 +35,9 @@
 
 extern const char index_html_start[] asm("_binary_index_html_start");
 extern const char index_html_end[] asm("_binary_index_html_end");
+// The page's typeface (Ubuntu Sans, variable, subset to Latin: main/web/font.woff2).
+extern const char font_start[] asm("_binary_font_woff2_start");
+extern const char font_end[] asm("_binary_font_woff2_end");
 
 namespace app {
 
@@ -230,6 +234,10 @@ static esp_err_t h_status(httpd_req_t* r) {
             o.num("set", cc.setpoint_c, 0);
             o.num("max", cc.max_c, 0);
             o.num("power_w", c.power_w, 0);
+            // "Out" as on the panel's heater screen: the set duty in MAN, else the measured one.
+            o.add("\"duty\":%d,\"manual\":%d,",
+                  c.mode == Mode::Manual ? cc.manual_pct : static_cast<int>(c.duty_avg * 100 + 0.5f),
+                  cc.manual_pct);
             o.num("cj", c.cj_c, 2);
             o.add("\"cj_src\":\"%s\",", c.cj_src == core::CjSource::Probe   ? "probe"
                                           : c.cj_src == core::CjSource::Board ? "board"
@@ -333,7 +341,9 @@ static esp_err_t h_ch(httpd_req_t* r) {
         return reply(r, res.ok, res.msg);
     }
     if (q(r, "mode", v, sizeof v)) {
-        const Mode m = !std::strcmp(v, "auto") ? Mode::Auto : Mode::Off;
+        const Mode m = !std::strcmp(v, "auto")     ? Mode::Auto
+                       : !std::strcmp(v, "manual") ? Mode::Manual
+                                                   : Mode::Off;
         const bool ok = set_mode(n, m);
         return reply(r, ok, ok ? nullptr : "channel not fitted, or STOP / service mode");
     }
@@ -417,6 +427,12 @@ static esp_err_t h_ack(httpd_req_t* r) {
     return reply(r, true);
 }
 
+static esp_err_t h_font(httpd_req_t* r) {
+    httpd_resp_set_type(r, "font/woff2");
+    httpd_resp_set_hdr(r, "Cache-Control", "max-age=604800");  // changes only with the firmware
+    return httpd_resp_send(r, font_start, font_end - font_start);
+}
+
 static esp_err_t h_index(httpd_req_t* r) {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     return httpd_resp_send(r, index_html_start, index_html_end - index_html_start);
@@ -442,7 +458,7 @@ static void start_http() {
         {"/api/stop", HTTP_POST, h_stop},  {"/api/resume", HTTP_POST, h_resume},
         {"/api/ack", HTTP_POST, h_ack},
         {"/api/settings", HTTP_GET, h_settings}, {"/api/set", HTTP_POST, h_set},
-        {"/api/action", HTTP_POST, h_action},
+        {"/api/action", HTTP_POST, h_action},    {"/font.woff2", HTTP_GET, h_font},
     };
     for (const auto& rt : routes) {
         httpd_uri_t u = {};

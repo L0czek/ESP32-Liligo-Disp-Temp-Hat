@@ -180,8 +180,13 @@ All eight heaters heat **one object**, so the panel works like a stove knob. It 
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
 
-Web page (`http://hat.local/`, or the IP under Network): the same view, with a setpoint field, a big Start/Stop
-button and STOP; the per-heater table is folded under "Details".
+Web page (`http://hat.local/`, or the IP under Network), Heaters tab: this screen and the
+heater list at once. The top shows the same state, average, setpoint, Start / Stop and the
+power with its bar against the budget, plus a scale from room temperature (U7/U8) to the
+setpoint with every heater marked on it. Below, the heater list: K1–K4 and K5–K8 in two
+columns, each row the tile's temperature, setpoint and state; a click opens the heater's own
+screen (setpoint, Off / Auto / Manual, manual duty, output, power, cold junction). Heating a
+single heater asks twice, as CONFIRM does on the panel; STOP is the round button top right.
 Console: `all set <C>`, `all auto`, `all stop`.
 
 ### 4a. Service mode
