@@ -93,27 +93,32 @@ static int cmd_ch(int argc, char** argv) {
 }
 
 // ------------------------------------------------------------------ settings
-static void print_setting(core::Ref r, const core::Env& e, bool detail) {
+// Settings are formatted under the lock into a buffer and printed after it: the UART
+// is slow (a full list is ~0.5 s at 115200) and the power task must not wait on it.
+static void describe(core::Ref r, const core::Env& e, bool detail, char* buf, size_t n) {
     char key[32], val[72], grp[24];
     core::key_of(r, key, sizeof key);
     core::format(r, e, val, sizeof val);
     core::group_of(r, grp, sizeof grp);
     const core::Info in = core::info(r);
-    std::printf("%-18s = %-10s %s%s%s\n", key, val, in.label,
-                in.kind == core::Kind::Info ? " (read-only)" : "", in.reboot ? " (after reboot)" : "");
+    size_t len = std::snprintf(buf, n, "%-18s = %-10s %s%s%s\n", key, val, in.label,
+                               in.kind == core::Kind::Info ? " (read-only)" : "",
+                               in.reboot ? " (after reboot)" : "");
+    auto add = [&](const char* fmt, auto... a) {
+        if (len < n) len += std::snprintf(buf + len, n - len, fmt, a...);
+    };
     if (!detail) return;
-    std::printf("  group %s\n", grp);
-    if (in.kind == core::Kind::Number)
-        std::printf("  range %g..%g %s, step %g\n", in.min, in.max, in.unit, in.step);
-    if (in.kind == core::Kind::Text) std::printf("  %g to %g characters\n", in.min, in.max);
+    add("  group %s\n", grp);
+    if (in.kind == core::Kind::Number) add("  range %g..%g %s, step %g\n", in.min, in.max, in.unit, in.step);
+    if (in.kind == core::Kind::Text) add("  %g to %g characters\n", in.min, in.max);
     if (in.kind == core::Kind::Choice || in.kind == core::Kind::Toggle) {
-        std::printf("  choices:");
+        add("  choices:");
         char c[40];
         for (int i = 0; i < core::choice_count(r, e); ++i) {
             core::choice_text(r, e, i, c, sizeof c);
-            std::printf(" [%s]", c);
+            add(" [%s]", c);
         }
-        std::printf("\n");
+        add("\n");
     }
 }
 
@@ -121,17 +126,17 @@ static int cmd_settings(int argc, char** argv) {
     const char* prefix = argc > 1 ? argv[1] : "";
     const size_t pl = std::strlen(prefix);
     int shown = 0;
-    read_settings([&](const core::Env& e) {
-        for (int i = 0; i < core::ref_count(); ++i) {
-            const core::Ref r = core::ref_at(i);
-            char key[32], grp[24];
-            core::key_of(r, key, sizeof key);
-            core::group_of(r, grp, sizeof grp);
-            if (pl && strncasecmp(key, prefix, pl) && strncasecmp(grp, prefix, pl)) continue;
-            print_setting(r, e, false);
-            ++shown;
-        }
-    });
+    for (int i = 0; i < core::ref_count(); ++i) {
+        const core::Ref r = core::ref_at(i);
+        char key[32], grp[24];
+        core::key_of(r, key, sizeof key);
+        core::group_of(r, grp, sizeof grp);
+        if (pl && strncasecmp(key, prefix, pl) && strncasecmp(grp, prefix, pl)) continue;
+        char line[160];
+        read_settings([&](const core::Env& e) { describe(r, e, false, line, sizeof line); });
+        std::fputs(line, stdout);
+        ++shown;
+    }
     if (!shown) std::printf("no setting matches '%s'\n", prefix);
     return shown ? 0 : 1;
 }
@@ -142,7 +147,9 @@ static int cmd_get(int argc, char** argv) {
         std::printf("get <key>   (list them with 'settings')\n");
         return 1;
     }
-    read_settings([&](const core::Env& e) { print_setting(r, e, true); });
+    static char text[1024];  // the console runs one command at a time
+    read_settings([&](const core::Env& e) { describe(r, e, true, text, sizeof text); });
+    std::fputs(text, stdout);
     return 0;
 }
 
