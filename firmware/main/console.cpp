@@ -313,7 +313,7 @@ void start_console() {
     reg("set", "Change a setting: set <key> <value>", cmd_set);
     reg("ch", "Heating mode of one channel: ch <n> auto|man|stop", cmd_ch);
     reg("all", "All heaters: all set <C> | all auto | all stop", cmd_all);
-    reg("wifi", "Access point name, password, clients", cmd_wifi);
+    reg("wifi", "Wi-Fi mode, address, access point or home network", cmd_wifi);
     reg("i2cscan", "Scan the I2C bus", cmd_i2cscan);
     reg("relay", "Relay click test: relay <1-8> pulse [ms]", cmd_relay);
     reg("stop", "All heaters off (latched)", cmd_stop);

@@ -40,7 +40,9 @@ namespace app {
 static const char* TAG = "web";
 static char s_ssid[33];     // the access point's name
 static WifiCfg s_cfg;       // as stored; changes apply after a reboot
+static WifiCfg s_run;       // what this boot runs with (never written after start)
 static bool s_client = false;  // the mode this boot actually runs in
+static bool s_got_ip = false;  // client mode: has an address from the home network
 static int s_clients = 0;
 static char s_addr[24] = "";   // IP address, or why there is none (shown under Network)
 static esp_timer_handle_t s_retry = nullptr;
@@ -52,7 +54,7 @@ static void get_str(nvs_handle_t h, const char* key, char* buf, size_t n) {
 }
 
 static void load_wifi_settings() {
-    WifiCfg& c = s_cfg;
+    WifiCfg c;  // read into a local: the UI task already runs and copies s_cfg under the lock
     std::snprintf(c.host, sizeof c.host, "hat");
     nvs_handle_t h;
     if (nvs_open("wifi", NVS_READWRITE, &h) == ESP_OK) {
@@ -78,13 +80,17 @@ static void load_wifi_settings() {
     }
     uint8_t mac[6] = {};
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    std::snprintf(s_ssid, sizeof s_ssid, "hat-%02X%02X", mac[4], mac[5]);
+    char ssid[sizeof s_ssid];
+    std::snprintf(ssid, sizeof ssid, "hat-%02X%02X", mac[4], mac[5]);
+    Guard g;
+    s_cfg = c;
+    std::memcpy(s_ssid, ssid, sizeof s_ssid);
 }
 
 const char* wifi_ssid() { return s_ssid; }
 int wifi_clients() { return s_clients; }
 const char* wifi_address() { return s_addr; }
-bool wifi_linked() { return s_client ? std::strchr(s_addr, '.') != nullptr : s_clients > 0; }
+bool wifi_linked() { return s_client ? s_got_ip : s_clients > 0; }
 
 void wifi_settings(WifiCfg* out) {
     Guard g;
@@ -120,7 +126,8 @@ static void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) 
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const auto* ev = static_cast<ip_event_got_ip_t*>(data);
         set_addr(IPSTR, IP2STR(&ev->ip_info.ip));
-        ESP_LOGI(TAG, "joined \"%s\": http://%s.local/ or http://%s/", s_cfg.home, s_cfg.host, s_addr);
+        s_got_ip = true;
+        ESP_LOGI(TAG, "joined \"%s\": http://%s.local/ or http://%s/", s_run.home, s_run.host, s_addr);
         return;
     }
     if (base != WIFI_EVENT) return;
@@ -130,8 +137,11 @@ static void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) 
         case WIFI_EVENT_STA_START: esp_wifi_connect(); break;
         case WIFI_EVENT_STA_DISCONNECTED: {
             const auto* ev = static_cast<wifi_event_sta_disconnected_t*>(data);
+            s_got_ip = false;
+            // Panel line: at most 17 characters after "IP".
             switch (ev->reason) {
                 case WIFI_REASON_AUTH_FAIL:
+                case WIFI_REASON_AUTH_EXPIRE:
                 case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
                 case WIFI_REASON_HANDSHAKE_TIMEOUT:
                     set_addr("wrong password");
@@ -139,11 +149,15 @@ static void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) 
                 case WIFI_REASON_NO_AP_FOUND:
                     set_addr("network not found");
                     break;
+                case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+                case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+                    set_addr("security mismatch");  // e.g. a password set for an open network
+                    break;
                 default:
-                    set_addr("not connected (%d)", ev->reason);
+                    set_addr("error %d", ev->reason);
                     break;
             }
-            ESP_LOGW(TAG, "\"%s\": %s, retrying in 5 s", s_cfg.home, s_addr);
+            ESP_LOGW(TAG, "\"%s\": %s (reason %d), retrying in 5 s", s_run.home, s_addr, ev->reason);
             esp_timer_start_once(s_retry, 5 * 1000 * 1000);  // keep trying: no fallback to AP
             break;
         }
@@ -400,7 +414,8 @@ static void start_mdns(const char* host) {
 
 void start_web() {
     load_wifi_settings();
-    const WifiCfg c = s_cfg;
+    s_run = s_cfg;
+    const WifiCfg& c = s_run;
     if (!c.on) {
         set_addr("Wi-Fi off");
         ESP_LOGI(TAG, "Wi-Fi off (menu Network, or console: set wifi.on on)");
@@ -433,6 +448,7 @@ void start_web() {
         std::memcpy(wc.sta.ssid, c.home, std::strlen(c.home));
         std::memcpy(wc.sta.password, c.home_pass, std::strlen(c.home_pass));
         wc.sta.threshold.authmode = c.home_pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;  // WPA3 networks of either kind
         set_addr("connecting");
         esp_wifi_set_mode(WIFI_MODE_STA);
         esp_wifi_set_config(WIFI_IF_STA, &wc);
@@ -452,6 +468,7 @@ void start_web() {
         ESP_LOGE(TAG, "Wi-Fi start failed");
         return;
     }
+    if (s_client) esp_wifi_set_ps(WIFI_PS_NONE);  // mains powered: no modem sleep, quicker replies
     start_mdns(c.host);
     start_http();
     if (s_client)
