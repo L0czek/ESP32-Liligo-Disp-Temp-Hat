@@ -155,7 +155,7 @@ const Help kHelp[] = {
                "channels are measured and can heat; unmarking one also switches it off."},
     {"tc_type", "Thermocouple type of the probe on this channel (the letter on it or its cable; "
                 "most are K). The wrong type gives wrong temperatures."},
-    {"setpoint", "Target temperature in AUTO. The hotplate screen sets it for every heater at "
+    {"setpoint", "Target temperature in AUTO. The main screen sets it for every heater at "
                  "once; it can never be above Max temp."},
     {"max", "Hard limit: above it the heater is switched off with an alarm, in every mode, "
             "service mode included. Lowering it also lowers the setpoint if needed."},

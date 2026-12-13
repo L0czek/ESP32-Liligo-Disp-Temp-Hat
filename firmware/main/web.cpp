@@ -460,7 +460,7 @@ static void start_mdns(const char* host) {
         return;
     }
     mdns_hostname_set(host);
-    mdns_instance_name_set("Hotplate");
+    mdns_instance_name_set("Heater controller");
     mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
 }
 

@@ -31,7 +31,7 @@ public:
     explicit Menu(MenuHost& h) : h_(h) {}
     // Opens where the user is; BACK at the level it opened at closes it again, so the app
     // is back on the screen it came from.
-    void open();                  // top level (hotplate, STOP)
+    void open();                  // top level (main screen, STOP)
     void open_channels(int ch);   // Channels, ch highlighted (heater list)
     void open_channel(int ch);    // that channel's settings (a heater's screen)
     bool active() const { return active_; }

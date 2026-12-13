@@ -155,9 +155,9 @@ Full-screen, inverted border. Shown while STOP is latched. Only CONFIRM (twice) 
 navigating away is not possible, but Push held opens the menu, and every setting can be
 changed there (nothing heats during STOP).
 
-### 3a. Hotplate (main screen)
+### 3a. All heaters (main screen)
 
-All eight heaters heat **one plate**, so the panel works like a stove knob. It starts here.
+All eight heaters heat **one object**, so the panel works like a stove knob. It starts here.
 
 ```
 ▌HEATING▐            312W     state: OFF / HEATING / READY (±3 °C) / HOT (>50 °C, blinks)
@@ -175,7 +175,7 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
 - **Hold push** (keep the knob pressed, 0.8 s): the settings menu (5). Wi-Fi mode, address
   and passwords are under Network.
 - **CONFIRM**: Diagnostics (5a). The footer shows the hold, which is harder to guess.
-- `HOT` warns that the plate is above 50 °C even when switched off.
+- `HOT` warns that a heater is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
 
@@ -217,7 +217,7 @@ screen always means settings, never something that switches heaters off.
 Every setting the firmware has, built from the settings table (`core/setting_table.h`):
 the web page's Settings tab and the console (`settings`, `get`, `set`) show the same
 settings with the same names, ranges and rules. **Open:** hold push, on any screen. It
-opens at what you are looking at: the top from the hotplate or the STOP screen (all heaters
+opens at what you are looking at: the top from the main screen or the STOP screen (all heaters
 are off then: the safest time to change settings), Channels on the highlighted heater from
 the heater list, that heater's page from a heater's screen. BACK at the level it opened at
 closes it, back on the screen you came from. Screens are for running (setpoint, start /
@@ -225,7 +225,7 @@ stop, mode); the menu is for what is set once.
 
 ```
 ▌SETTINGS            ▐    title row, inverted
-▌Heater list         ▐    highlighted line inverted: opens the heater list (1); BACK there = hotplate
+▌Heater list         ▐    highlighted line inverted: opens the heater list (1); BACK there = main screen
  Diagnostics              opens the diagnostics pages (5a); the same order as the web page's tabs
  Channels           >     7 lines visible, scroll bar on the right edge when longer
  Sensors            >
@@ -282,7 +282,7 @@ in every menu and editor; alarm popups come on top of the menu.
 ### 5a. Diagnostics
 
 Read-only pages of what the sensors and chips report, live. **Open:** CONFIRM on the
-hotplate, the heater list or a heater's screen (BACK returns there), or the second line of
+main screen, the heater list or a heater's screen (BACK returns there), or the second line of
 the menu (BACK returns to the menu). Rotate turns the pages; the title row shows `1/2`.
 Only what no other screen shows: each thermocouple's reading is on the heater list, its
 cold junction on its heater screen (`CJ 22.4b`: b = between U7 and U8, p = a probe,

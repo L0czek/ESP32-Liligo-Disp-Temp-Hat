@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hotplate</title>
+<title>Heater controller</title>
 <style>
   :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --mute:#6b7383; --line:#e2e5ea;
           --on:#d9480f; --ok:#2b8a3e; --warn:#c92a2a; --acc:#1c64d6; }
@@ -77,10 +77,10 @@
 </head>
 <body>
 <header>
-  <h1>Hotplate</h1>
-  <nav class="tabs"><button id="tabhot" class="on" onclick="show('hot')">Hotplate</button
-    ><button id="tabset" onclick="show('set')">Settings</button
-    ><button id="tabdiag" onclick="show('diag')">Diagnostics</button></nav>
+  <h1>Heater controller</h1>
+  <nav class="tabs"><button id="tabhot" class="on" onclick="show('hot')">Heaters</button
+    ><button id="tabdiag" onclick="show('diag')">Diagnostics</button
+    ><button id="tabset" onclick="show('set')">Settings</button></nav>
   <div class="meta">
     <span><b id="pw">–</b> W</span><span><b id="amps">–</b> A</span><span><b id="volts">–</b> V</span>
   </div>
@@ -128,7 +128,7 @@
 </main>
 <main id="diag" hidden>
   <div class="mute">What the sensors and chips report, live: the same as the panel's Diagnostics
-    pages. Each thermocouple's reading and cold junction are in the Hotplate tab's Details.</div>
+    pages. Each thermocouple's reading and cold junction are in the Heaters tab's Details.</div>
   <section class="card"><h3>1-Wire sensors (DS18B20)</h3>
     <table><thead><tr><th>Id</th><th>Temperature</th><th>Role</th><th>Failed reads</th><th>ROM</th></tr></thead>
     <tbody id="dow"></tbody></table></section>

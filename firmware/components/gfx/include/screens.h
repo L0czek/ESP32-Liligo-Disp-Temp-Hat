@@ -63,7 +63,7 @@ struct PlateView {
     float power_w = 0;
     bool blink = false;
 };
-// Hotplate main screen: turn = setpoint, push = start / stop.
+// Main screen (all heaters): turn = setpoint, push = start / stop.
 void draw_plate(Framebuffer& fb, const PlateView& p);
 
 // All heaters together: one setpoint and one mode for the whole object.

@@ -1,6 +1,6 @@
 // Front panel: input events, screens, display care. Design: firmware/UI.md.
-// Hotplate (main screen), Home, Channel (setpoint / mode / manual duty), the settings menu
-// (hold push on the hotplate or on STOP; gfx/menu.h), Service mode, confirm dialog, alarm
+// All heaters (main screen), Home (heater list), Channel (setpoint / mode / manual duty), the settings menu
+// (hold push on the main screen or on STOP; gfx/menu.h), Service mode, confirm dialog, alarm
 // popup, STOP (BACK held 2 s from anywhere), dimming and sleep.
 // Not yet: QR code, pixel shift.
 #include <algorithm>
@@ -133,7 +133,7 @@ static void store_edit() {
     }
 }
 
-static bool s_sp_pending = false;  // hotplate setpoint turned, not stored yet
+static bool s_sp_pending = false;  // main-screen setpoint turned, not stored yet
 static uint32_t s_sp_turn_ms = 0;
 
 // Common setpoint: the first enabled channel's (they are set together).
@@ -180,7 +180,7 @@ static void handle(Ev ev, int detents) {
         if (x == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
         if (x == gfx::MenuExit::Diagnostics) open_diag(true);
         if (x == gfx::MenuExit::Heaters) {
-            s_screen = Screen::Home;  // a screen, not a page of the menu: BACK = hotplate
+            s_screen = Screen::Home;  // a screen, not a page of the menu: BACK = main screen
             s_field = 0;
             s_editing = false;
         }
@@ -225,7 +225,7 @@ static void handle(Ev ev, int detents) {
                 s_editing = false;
             }
             break;
-        case Screen::All:  // hotplate: turn = setpoint, push = start / stop
+        case Screen::All:  // main screen: turn = setpoint, push = start / stop
             if (ev == Ev::Rotate) {
                 if (!s_sp_pending) s_edit_sp = plate_setpoint();
                 const int step = std::abs(detents) >= 3 ? 10 : 1;  // fast turn: 10 C steps
@@ -537,7 +537,7 @@ static void task(void*) {
             handle(e, det);
         }
 
-        // Hotplate setpoint: store 1.5 s after the last turn (not on every detent).
+        // Main-screen setpoint: store 1.5 s after the last turn (not on every detent).
         if (s_sp_pending && now - s_sp_turn_ms > 1500) {
             set_all_setpoint(s_edit_sp);
             s_sp_pending = false;

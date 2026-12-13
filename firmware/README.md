@@ -396,7 +396,7 @@ Done:
   error instead of a fallback.
 - Safety: TC fault, stale reading (5 s), over max temperature, runaway, STOP, task
   watchdog (3 s), INA226 missing → no heating.
-- **Hotplate main screen**: turn = setpoint for all heaters, push = start/stop,
+- **Main screen (all heaters)**: turn = setpoint for all heaters, push = start/stop,
   OFF/HEATING/READY/HOT state. See UI.md 3a.
 - **Wi-Fi + web page**: its own access point (`hat-XXXX`, WPA2, password generated on first
   boot) or, with `set wifi.mode client`, a client of the home network (`wifi.home`,
@@ -406,7 +406,7 @@ Done:
   access point (switch Mode back on the panel). Clear a text setting with `set <key> ""`.
 - **Settings everywhere**: every setting is described once in `core/setting_table`
   (key, label, unit, range, rules) and edited from the panel menu (hold push on the
-  hotplate, UI.md 5), the web page's Settings tab and the console (`settings`, `get`,
+  main screen, UI.md 5), the web page's Settings tab and the console (`settings`, `get`,
   `set`). Ranges are raw; what a heating channel measures (fitted, type, cold junction,
   U7/U8) cannot change while it heats.
 - **Service mode** (hold encoder push on Home): switch each heater by hand, every
@@ -476,7 +476,7 @@ Heaters **disconnected** (or the 24 V heater feed off) for steps 1–5.
    magnetic lead is −); a reversed probe reads `2 × CJ − tip`, plausible at room temperature.
    Repeat per channel; unplug one to see `OPEN`. Only mark channels with a probe as fitted.
 4. Panel: turn the encoder (highlight moves on Home), push opens the channel, BACK
-   returns, BACK held 2 s shows STOP, CON twice resumes. Hold push on the hotplate: the
+   returns, BACK held 2 s shows STOP, CON twice resumes. Hold push on the main screen: the
    settings menu.
 5. `relay 1 pulse` … `relay 8 pulse`: check that **K1 is the top relay** and the order
    runs downwards (README section 2). With no heater power, the INA226 sees no reading
