@@ -34,8 +34,13 @@ struct Env {
     int nsensors = 0;
     bool wifi_on = true;                 // in/out: the caller stores changes (NVS "wifi")
     char wifi_pass[65] = "";
-    const char* ssid = "";               // shown only
+    bool wifi_client = false;            // false: own access point; true: join home_ssid
+    char home_ssid[33] = "";
+    char home_pass[65] = "";
+    char hostname[33] = "hat";           // <hostname>.local and the DHCP name
+    const char* ssid = "";               // shown only: the access point's name
     int clients = 0;
+    const char* address = "";            // shown only: IP address, or why there is none
 };
 
 // One setting: an entry of the table, and for a channel setting the channel (else -1).
@@ -57,7 +62,7 @@ struct Info {
 struct Result {
     bool ok = false;
     bool cfg_changed = false;   // Settings changed: save the NVS blob
-    bool wifi_changed = false;  // Env::wifi_on / wifi_pass changed: store them
+    bool wifi_changed = false;  // one of Env's Wi-Fi fields changed: store them
     bool reboot = false;        // takes effect after a reboot
     char msg[48] = "";          // why it was refused, or a note
 };

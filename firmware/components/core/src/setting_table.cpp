@@ -16,8 +16,13 @@ enum class Special : uint8_t {
     CjChannel,  // choice: board, internal, a probe
     CjTop,      // choice: none, a sensor
     CjBottom,
-    WifiPass,   // text
+    WifiPass,   // text: the access point's password
+    WifiMode,   // choice: ap, client
+    HomeSsid,   // text
+    HomePass,   // text: empty or 8..63
+    Hostname,   // text: letters, digits, '-'
     Ssid,       // info text
+    Address,    // info text
 };
 
 struct Def {
@@ -112,11 +117,21 @@ const Def kDefs[] = {
     // ---- Network
     {"wifi.on", "Network", "Wi-Fi", Kind::Toggle, "", 0, 1, 1, 0, true, Special::None,
      G(e.wifi_on), P(e.wifi_on = v != 0), nullptr, nullptr},
-    {"wifi.pass", "Network", "Password", Kind::Text, "", 8, 63, 0, 0, true, Special::WifiPass,
+    {"wifi.mode", "Network", "Mode", Kind::Choice, "", 0, 1, 1, 0, true, Special::WifiMode,
+     G(e.wifi_client), P(e.wifi_client = v != 0), nullptr, nullptr},
+    {"wifi.ip", "Network", "IP", Kind::Info, "", 0, 0, 0, 0, false, Special::Address,
      nullptr, nullptr, nullptr, nullptr},
-    {"wifi.ssid", "Network", "Name", Kind::Info, "", 0, 0, 0, 0, false, Special::Ssid,
+    {"wifi.hostname", "Network", "Hostname", Kind::Text, "", 1, 32, 0, 0, true, Special::Hostname,
      nullptr, nullptr, nullptr, nullptr},
-    {"wifi.clients", "Network", "Clients", Kind::Info, "", 0, 0, 0, 0, false, Special::None,
+    {"wifi.home", "Network", "Home network", Kind::Text, "", 0, 32, 0, 0, true, Special::HomeSsid,
+     nullptr, nullptr, nullptr, nullptr},
+    {"wifi.home_pass", "Network", "Home passwd", Kind::Text, "", 0, 63, 0, 0, true, Special::HomePass,
+     nullptr, nullptr, nullptr, nullptr},
+    {"wifi.pass", "Network", "AP password", Kind::Text, "", 8, 63, 0, 0, true, Special::WifiPass,
+     nullptr, nullptr, nullptr, nullptr},
+    {"wifi.ssid", "Network", "AP name", Kind::Info, "", 0, 0, 0, 0, false, Special::Ssid,
+     nullptr, nullptr, nullptr, nullptr},
+    {"wifi.clients", "Network", "AP clients", Kind::Info, "", 0, 0, 0, 0, false, Special::None,
      G(e.clients), nullptr, nullptr, nullptr},
     // ---- Display
     {"display.contrast", "Display", "Contrast", Kind::Number, "", 0, 255, 5, 0, false, Special::None,
@@ -138,6 +153,17 @@ Result fail(const char* msg) {
     Result r;
     std::snprintf(r.msg, sizeof r.msg, "%s", msg);
     return r;
+}
+
+// The Env buffer a text setting edits.
+char* text_buf(Special sp, Env& e, size_t* cap) {
+    switch (sp) {
+        case Special::WifiPass: *cap = sizeof e.wifi_pass; return e.wifi_pass;
+        case Special::HomeSsid: *cap = sizeof e.home_ssid; return e.home_ssid;
+        case Special::HomePass: *cap = sizeof e.home_pass; return e.home_pass;
+        case Special::Hostname: *cap = sizeof e.hostname; return e.hostname;
+        default: *cap = 0; return nullptr;
+    }
 }
 
 bool same_word(const char* a, const char* b) {
@@ -308,7 +334,7 @@ Result changed(const Def& d) {
     Result r;
     r.ok = true;
     r.reboot = d.reboot;
-    if (d.sp == Special::WifiPass || std::strncmp(d.name, "wifi.", 5) == 0)
+    if (std::strncmp(d.name, "wifi.", 5) == 0)
         r.wifi_changed = true;
     else
         r.cfg_changed = true;
@@ -448,10 +474,21 @@ void format(Ref r, const Env& e, char* buf, size_t n) {
             sensor_format(d, sensor_value(d, e, r.ch), buf, n);
             return;
         case Special::WifiPass:
-            std::snprintf(buf, n, "%s", e.wifi_pass);
+        case Special::HomeSsid:
+        case Special::HomePass:
+        case Special::Hostname: {
+            size_t cap;
+            std::snprintf(buf, n, "%s", text_buf(d.sp, const_cast<Env&>(e), &cap));
+            return;
+        }
+        case Special::WifiMode:
+            std::snprintf(buf, n, "%s", e.wifi_client ? "client" : "ap");
             return;
         case Special::Ssid:
             std::snprintf(buf, n, "%s", e.ssid ? e.ssid : "");
+            return;
+        case Special::Address:
+            std::snprintf(buf, n, "%s", e.address ? e.address : "");
             return;
         default:
             break;
@@ -474,7 +511,7 @@ int choice_count(Ref r, const Env& e) {
         uint64_t l[kMaxChoices];
         return sensor_list(d, e, r.ch, l);
     }
-    if (d.kind == Kind::Toggle) return 2;
+    if (d.kind == Kind::Toggle || d.sp == Special::WifiMode) return 2;
     if (d.sp == Special::TcType) return 8;
     return 0;
 }
@@ -502,6 +539,8 @@ void choice_text(Ref r, const Env& e, int i, char* buf, size_t n) {
     }
     if (d.kind == Kind::Toggle)
         std::snprintf(buf, n, "%s", i ? "yes" : "no");
+    else if (d.sp == Special::WifiMode && i >= 0 && i < 2)
+        std::snprintf(buf, n, "%s", i ? "client" : "ap");
     else if (d.sp == Special::TcType && i >= 0 && i < 8)
         std::snprintf(buf, n, "%c", kTcLetters[i]);
     else if (n)
@@ -518,7 +557,8 @@ int choice_index(Ref r, const Env& e) {
             if (l[i] == v) return i;
         return -1;
     }
-    if (d.kind == Kind::Toggle || d.sp == Special::TcType) return static_cast<int>(d.get(e, r.ch));
+    if (d.kind == Kind::Toggle || d.sp == Special::TcType || d.sp == Special::WifiMode)
+        return static_cast<int>(d.get(e, r.ch));
     return -1;
 }
 
@@ -541,7 +581,7 @@ Result set_choice(Ref r, Env& e, int i) {
         return set_sensor(d, e, r.ch, l[i]);
     }
     if (i < 0 || i >= choice_count(r, e)) return fail("no such choice");
-    if (d.kind == Kind::Toggle || d.sp == Special::TcType) {
+    if (d.kind == Kind::Toggle || d.sp == Special::TcType || d.sp == Special::WifiMode) {
         d.put(e, r.ch, static_cast<float>(i));
         return changed(d);
     }
@@ -583,12 +623,25 @@ Result set_text(Ref r, Env& e, const char* text) {
         }
         case Kind::Text: {
             const size_t len = std::strlen(text);
+            Result res;
+            if (d.sp == Special::HomePass && len > 0 && len < 8) {
+                std::snprintf(res.msg, sizeof res.msg, "empty, or 8 to 63 characters");
+                return res;
+            }
             if (len < d.min || len > d.max) {
-                Result res;
                 std::snprintf(res.msg, sizeof res.msg, "%g to %g characters", d.min, d.max);
                 return res;
             }
-            std::snprintf(e.wifi_pass, sizeof e.wifi_pass, "%s", text);
+            if (d.sp == Special::Hostname) {
+                for (const char* c = text; *c; ++c)
+                    if (!std::isalnum(static_cast<unsigned char>(*c)) && *c != '-')
+                        return fail("letters, digits and - only");
+                if (text[0] == '-' || text[len - 1] == '-') return fail("no - at either end");
+            }
+            size_t cap;
+            char* dst = text_buf(d.sp, e, &cap);
+            if (!dst) return fail("not settable");
+            std::snprintf(dst, cap, "%s", text);
             return changed(d);
         }
     }

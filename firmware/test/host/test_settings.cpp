@@ -256,6 +256,42 @@ static void wifi_text() {
     CHECK(r.ok && !f.env.wifi_on && r.reboot && r.wifi_changed);
 }
 
+static void wifi_client_texts() {
+    Fixture f;
+    // Mode: a choice, applies after a reboot, stored with the Wi-Fi keys.
+    Result r = core::set_text(ref("wifi.mode"), f.env, "client");
+    CHECK(r.ok && f.env.wifi_client && r.wifi_changed && !r.cfg_changed && r.reboot);
+    CHECK(fmt_is(f.env, "wifi.mode", "client"));
+    CHECK(core::set_text(ref("wifi.mode"), f.env, "AP").ok && !f.env.wifi_client);
+    CHECK(!core::set_text(ref("wifi.mode"), f.env, "station").ok);
+    // Home network name: stored as typed, spaces and & included; up to 32 characters.
+    r = core::set_text(ref("wifi.home"), f.env, "My Net & Co");
+    CHECK(r.ok && r.wifi_changed && r.reboot && !std::strcmp(f.env.home_ssid, "My Net & Co"));
+    CHECK(fmt_is(f.env, "wifi.home", "My Net & Co"));
+    CHECK(!core::set_text(ref("wifi.home"), f.env, "012345678901234567890123456789012").ok);
+    CHECK(core::set_text(ref("wifi.home"), f.env, "").ok && !f.env.home_ssid[0]);
+    // Home password: empty (open network) or 8..63.
+    CHECK(core::set_text(ref("wifi.home_pass"), f.env, "").ok);
+    r = core::set_text(ref("wifi.home_pass"), f.env, "short");
+    CHECK(!r.ok && !f.env.home_pass[0]);
+    CHECK(core::set_text(ref("wifi.home_pass"), f.env, "8 chars!").ok &&
+          !std::strcmp(f.env.home_pass, "8 chars!"));
+    // The AP password still refuses empty.
+    CHECK(!core::set_text(ref("wifi.pass"), f.env, "").ok);
+    // Hostname: letters, digits, '-', not at either end, 1..32.
+    std::strcpy(f.env.hostname, "hat");
+    CHECK(core::set_text(ref("wifi.hostname"), f.env, "hat-2").ok && !std::strcmp(f.env.hostname, "hat-2"));
+    for (const char* bad : {"-hat", "hat-", "my hat", "", "hat.local", "012345678901234567890123456789012"}) {
+        r = core::set_text(ref("wifi.hostname"), f.env, bad);
+        CHECK(!r.ok);
+    }
+    CHECK(!std::strcmp(f.env.hostname, "hat-2"));
+    // The address line is read-only and shows what the caller put in Env.
+    f.env.address = "192.168.1.23";
+    CHECK(fmt_is(f.env, "wifi.ip", "192.168.1.23"));
+    CHECK(!core::set_text(ref("wifi.ip"), f.env, "1.2.3.4").ok);
+}
+
 static void url_decode_cases() {
     char a[] = "a%26b+c%25";
     core::url_decode(a);
@@ -328,6 +364,7 @@ int main() {
     sensor_missing_still_shown();
     refused_while_heating();
     wifi_text();
+    wifi_client_texts();
     url_decode_cases();
     calibration();
     json_entries();

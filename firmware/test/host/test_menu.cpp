@@ -144,7 +144,7 @@ static void menu_password_editor() {
     m.open();
     ev(m, Ev::Rotate, 4);  // Network
     ev(m, Ev::Push);
-    ev(m, Ev::Rotate, 1);  // Password
+    ev(m, Ev::Rotate, 6);  // AP password
     ev(m, Ev::Push);
     for (int i = 0; i < 8; ++i) {  // a b c ... h
         if (i) ev(m, Ev::Rotate, 1);

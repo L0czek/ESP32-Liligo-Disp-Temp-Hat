@@ -14,7 +14,7 @@ namespace {
 const char* const kGroups[] = {"Channels", "Sensors", "Power", "Safety", "Network", "Display"};
 constexpr int kGroupCount = 6;
 constexpr int kTopLines = kGroupCount + 1;  // + "Service mode"
-constexpr char kChars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&*+-=?@_.";
+constexpr char kChars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&*+-=?@_. ";  // space last: network names have them
 constexpr int kCharCount = sizeof(kChars) - 1;
 constexpr int kRowH = 8;
 constexpr int kValueRight = 123;  // scroll bar to the right of it
