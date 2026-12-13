@@ -76,6 +76,7 @@ bool wifi_set_pass(const char* p) {
     nvs_set_str(h, "pass", p);
     nvs_commit(h);
     nvs_close(h);
+    Guard g;  // other tasks copy it under the lock (settings_access)
     std::snprintf(s_pass, sizeof s_pass, "%s", p);
     return true;  // takes effect after reboot
 }
@@ -86,6 +87,7 @@ void wifi_set_on(bool on) {
     nvs_set_u8(h, "on", on ? 1 : 0);
     nvs_commit(h);
     nvs_close(h);
+    Guard g;
     s_on = on;  // takes effect after reboot
 }
 
