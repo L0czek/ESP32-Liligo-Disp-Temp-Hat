@@ -21,7 +21,7 @@
 - BACK held 2 s is STOP in every menu and editor. Service mode is not offered on the web.
 - Commits: message body explains why; `git -c commit.gpgsign=false commit` (user away, asked for it).
 - Host tests: `cmake -S test/host -B $SCRATCH/build-host && cmake --build $SCRATCH/build-host && $SCRATCH/build-host/test_core && $SCRATCH/build-host/test_settings && $SCRATCH/build-host/test_menu` (each prints `all passed`).
-- Firmware build: `docker run --rm -v $PWD:/p -w /p -u $(id -u):$(id -g) -e HOME=/tmp espressif/idf:v6.1.1 bash -c '. /opt/esp/idf/export.sh >/dev/null 2>&1; idf.py build'` in `firmware/`, ends with `Project build complete`.
+- Firmware build: `docker run --rm -v $PWD:/project -w /project -u $(id -u):$(id -g) -e HOME=/tmp espressif/idf:v6.1.1 bash -c '. /opt/esp/idf/export.sh >/dev/null 2>&1; idf.py build'` in `firmware/`, ends with `Project build complete`.
 
 ## Review Focus
 

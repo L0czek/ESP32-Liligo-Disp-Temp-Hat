@@ -1,0 +1,83 @@
+// Every setting the firmware has, described once. The panel menu, the web settings page
+// and the console get/set are all built from this table, so they show the same names,
+// ranges and values and apply the same rules (design: docs/superpowers/specs/
+// 2026-12-13-settings-everywhere-design.md).
+//
+// Pure logic: it works on an Env (the settings plus the live facts the rules need), which
+// the caller fills under the state lock and persists afterwards.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "settings.h"
+
+namespace core {
+
+enum class Kind : uint8_t {
+    Number,  // float with unit, range, step
+    Choice,  // one of a list (fixed, or the DS18B20s on the bus)
+    Toggle,  // yes / no
+    Text,    // free text with length limits (Wi-Fi password)
+    Info,    // shown, not settable
+};
+
+struct SensorSeen {
+    uint64_t rom;
+    float c;  // NaN: no reading
+};
+
+struct Env {
+    Settings* cfg = nullptr;             // the caller holds the state lock
+    bool heating[kN] = {};               // mode not OFF, or switched on in service mode
+    const SensorSeen* sensors = nullptr; // DS18B20s on the bus now
+    int nsensors = 0;
+    bool wifi_on = true;                 // in/out: the caller stores changes (NVS "wifi")
+    char wifi_pass[65] = "";
+    const char* ssid = "";               // shown only
+    int clients = 0;
+};
+
+// One setting: an entry of the table, and for a channel setting the channel (else -1).
+struct Ref {
+    int def;
+    int ch;
+};
+
+struct Info {
+    const char* label;  // <= 12 characters (panel line)
+    const char* unit;   // "C", "W", "s", "%", "x" or ""
+    Kind kind;
+    bool reboot;        // applies after a reboot
+    float min, max, step;
+    uint8_t decimals;
+};
+
+struct Result {
+    bool ok = false;
+    bool cfg_changed = false;   // Settings changed: save the NVS blob
+    bool wifi_changed = false;  // Env::wifi_on / wifi_pass changed: store them
+    bool reboot = false;        // takes effect after a reboot
+    char msg[48] = "";          // why it was refused, or a note
+};
+
+// All settings: every channel's (TC0's, then TC1's, ...) then the others, in menu order.
+int ref_count();
+Ref ref_at(int i);
+bool find(const char* key, Ref* out);              // "ch2.tc_type", "power.supply"
+void key_of(Ref r, char* buf, size_t n);
+void group_of(Ref r, char* buf, size_t n);         // "Channels/TC2", "Power", ...
+Info info(Ref r);
+
+// Value with unit as shown on a panel line (<= 8 characters except Text and Info).
+void format(Ref r, const Env& e, char* buf, size_t n);
+float get_number(Ref r, const Env& e);
+int choice_count(Ref r, const Env& e);             // Choice, and Toggle (no, yes)
+void choice_text(Ref r, const Env& e, int i, char* buf, size_t n);
+int choice_index(Ref r, const Env& e);
+
+Result set_number(Ref r, Env& e, float v);
+Result set_choice(Ref r, Env& e, int i);
+Result set_text(Ref r, Env& e, const char* text);  // any kind, parsed from console/web text
+
+}  // namespace core
