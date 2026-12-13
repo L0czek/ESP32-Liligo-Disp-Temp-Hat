@@ -124,11 +124,12 @@ Shown over any screen when a new alarm is raised (and at boot for latched alarms
 │ ALARM  TC2        │
 │ Thermocouple OPEN │
 │ Heater K3 is OFF  │
-│ CON=ack  BACK=hide│
+│push:ack  BACK:hide│
 └───────────────────┘
 ```
 
-- CONFIRM acknowledges: the alarm stops blinking. The heater stays off until the cause is
+- Push or CONFIRM acknowledges: the alarm stops blinking. (A push within 0.6 s of the
+  popup appearing is ignored: it was meant for the screen underneath.) The heater stays off until the cause is
   gone **and** the user switches the channel back on.
 - BACK hides the popup; the alarm stays unacknowledged (`!n` in the status bar).
 - Wakes the display from sleep. Several alarms: one popup per alarm, newest first.

@@ -67,6 +67,7 @@ static float s_edit_sp = 0;
 static Mode s_edit_mode = Mode::Off;
 static int s_edit_pct = 0;
 static bool s_alarm_shown = false;
+static uint32_t s_alarm_since = 0;  // when the popup appeared
 static Alarm s_alarm;
 static gfx::Framebuffer s_fb;
 
@@ -144,7 +145,10 @@ static bool plate_heating() {
 static void handle(Ev ev, int detents) {
     // Alarm popup on top of everything.
     if (s_alarm_shown) {
-        if (ev == Ev::Confirm) {
+        // Push acknowledges too, but not in the first 0.6 s: a push meant for the screen
+        // underneath (start, edit) must not acknowledge an alarm nobody has read yet.
+        const bool push_ack = ev == Ev::Push && now_ms() - s_alarm_since >= 600;
+        if (ev == Ev::Confirm || push_ack) {
             ack_alarm(s_alarm.channel);
             s_alarm_shown = false;
         } else if (ev == Ev::Back) {
@@ -474,6 +478,7 @@ static void task(void*) {
         // New alarm popup.
         if (!s_alarm_shown && next_alarm(&s_alarm)) {
             s_alarm_shown = true;
+            s_alarm_since = now_ms();
             any = true;  // wake for alarms
         }
 

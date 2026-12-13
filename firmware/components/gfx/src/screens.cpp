@@ -287,7 +287,7 @@ void draw_dialog(Framebuffer& fb, const char* title, const char* line1, const ch
 }
 
 void draw_alarm(Framebuffer& fb, const char* title, const char* line1, const char* line2) {
-    draw_dialog(fb, title, line1, line2, "CON=ack  BACK=hide");
+    draw_dialog(fb, title, line1, line2, "push:ack  BACK:hide");
 }
 
 }  // namespace gfx
