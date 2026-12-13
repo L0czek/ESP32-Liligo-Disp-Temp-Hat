@@ -130,14 +130,22 @@ bool service_toggle(int n);
 void set_all_setpoint(float c);   // clamped per channel to its max; saves settings
 int set_all_mode(Mode m);         // returns how many channels took the mode       // false if refused (STOP active, over max temperature)
 
-// web.cpp: Wi-Fi access point + web interface
+// web.cpp: Wi-Fi (own access point, or client of the home network) + web interface
+struct WifiCfg {          // stored in NVS "wifi"; applies after a reboot
+    bool on = true;
+    bool client = false;  // false: own access point
+    char pass[65] = "";   // the access point's password
+    char home[33] = "";   // client mode: the home network
+    char home_pass[65] = "";
+    char host[33] = "hat";  // <host>.local, and the name the router lists
+};
 void start_web();
-const char* wifi_ssid();
-const char* wifi_pass();
-bool wifi_on();
-int wifi_clients();
-bool wifi_set_pass(const char* p);  // 8..63 characters; applies after reboot
-void wifi_set_on(bool on);           // applies after reboot
+const char* wifi_ssid();       // the access point's name
+int wifi_clients();            // stations on the access point
+const char* wifi_address();    // IP address, or why there is none; read under Guard
+bool wifi_linked();            // a client on our AP, or joined the home network
+void wifi_settings(WifiCfg* out);
+void wifi_store(const WifiCfg& c);  // NVS, then the RAM copy under Guard
 
 // tasks
 void start_power_task();

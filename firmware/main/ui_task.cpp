@@ -297,7 +297,7 @@ static void build_views(gfx::SystemView& s, gfx::ChannelView ch[kN], bool blink)
     Guard g;
     s.power_w = g_live.power_w;
     s.amps = g_live.amps;
-    s.wifi = wifi_clients() > 0;
+    s.wifi = wifi_linked();
     s.bus_v = g_live.bus_v;
     s.budget_w = g_cfg.power.budget_w();
     s.alarms = g_live.alarms_unacked;

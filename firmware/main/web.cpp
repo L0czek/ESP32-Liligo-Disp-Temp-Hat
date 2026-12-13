@@ -1,6 +1,8 @@
-// Wi-Fi access point + small web interface.
-//   SSID "hat-XXXX" (last MAC bytes), WPA2, password generated on first boot (NVS).
-//   http://192.168.4.1/          page (main/web/index.html, embedded)
+// Wi-Fi + small web interface. Either its own access point (SSID "hat-XXXX" from the
+// MAC, WPA2, password generated on first boot) at http://192.168.4.1/, or a client of the
+// home network (settings wifi.mode / wifi.home / wifi.home_pass). Both announce
+// http://<wifi.hostname>.local/ by mDNS. Wi-Fi settings live in NVS "wifi", apply after reboot.
+//   /                            page (main/web/index.html, embedded)
 //   GET  /api/status             JSON snapshot
 //   POST /api/all?set=C | ?mode=auto|off
 //   POST /api/ch?n=N&set=C | &mode=auto|off
@@ -25,7 +27,9 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
+#include "mdns.h"
 #include "nvs.h"
 
 extern const char index_html_start[] asm("_binary_index_html_start");
@@ -34,26 +38,40 @@ extern const char index_html_end[] asm("_binary_index_html_end");
 namespace app {
 
 static const char* TAG = "web";
-static char s_ssid[33];
-static char s_pass[65];
-static bool s_on = true;
+static char s_ssid[33];     // the access point's name
+static WifiCfg s_cfg;       // as stored; changes apply after a reboot
+static bool s_client = false;  // the mode this boot actually runs in
 static int s_clients = 0;
+static char s_addr[24] = "";   // IP address, or why there is none (shown under Network)
+static esp_timer_handle_t s_retry = nullptr;
 
-// ------------------------------------------------------------------ Wi-Fi settings (NVS)
+// ------------------------------------------------------------------ Wi-Fi settings (NVS "wifi")
+static void get_str(nvs_handle_t h, const char* key, char* buf, size_t n) {
+    size_t len = n;
+    if (nvs_get_str(h, key, buf, &len) != ESP_OK) buf[0] = 0;
+}
+
 static void load_wifi_settings() {
+    WifiCfg& c = s_cfg;
+    std::snprintf(c.host, sizeof c.host, "hat");
     nvs_handle_t h;
-    bool have = false;
     if (nvs_open("wifi", NVS_READWRITE, &h) == ESP_OK) {
-        size_t len = sizeof(s_pass);
-        have = nvs_get_str(h, "pass", s_pass, &len) == ESP_OK && std::strlen(s_pass) >= 8;
-        uint8_t on = 1;
-        if (nvs_get_u8(h, "on", &on) == ESP_OK) s_on = on;
-        if (!have) {
+        get_str(h, "pass", c.pass, sizeof c.pass);
+        uint8_t v = 1;
+        if (nvs_get_u8(h, "on", &v) == ESP_OK) c.on = v;
+        v = 0;
+        if (nvs_get_u8(h, "client", &v) == ESP_OK) c.client = v;
+        get_str(h, "home", c.home, sizeof c.home);
+        get_str(h, "hpass", c.home_pass, sizeof c.home_pass);
+        char host[sizeof c.host];
+        get_str(h, "host", host, sizeof host);
+        if (host[0]) std::snprintf(c.host, sizeof c.host, "%s", host);
+        if (std::strlen(c.pass) < 8) {
             // First boot: random WPA2 password, 10 characters without look-alikes.
             static const char cs[] = "abcdefghjkmnpqrstuvwxyz23456789";
-            for (int i = 0; i < 10; ++i) s_pass[i] = cs[esp_random() % (sizeof(cs) - 1)];
-            s_pass[10] = 0;
-            nvs_set_str(h, "pass", s_pass);
+            for (int i = 0; i < 10; ++i) c.pass[i] = cs[esp_random() % (sizeof(cs) - 1)];
+            c.pass[10] = 0;
+            nvs_set_str(h, "pass", c.pass);
             nvs_commit(h);
         }
         nvs_close(h);
@@ -64,36 +82,73 @@ static void load_wifi_settings() {
 }
 
 const char* wifi_ssid() { return s_ssid; }
-const char* wifi_pass() { return s_pass; }
-bool wifi_on() { return s_on; }
 int wifi_clients() { return s_clients; }
+const char* wifi_address() { return s_addr; }
+bool wifi_linked() { return s_client ? std::strchr(s_addr, '.') != nullptr : s_clients > 0; }
 
-bool wifi_set_pass(const char* p) {
-    const size_t n = std::strlen(p);
-    if (n < 8 || n > 63) return false;
+void wifi_settings(WifiCfg* out) {
+    Guard g;
+    *out = s_cfg;
+}
+
+void wifi_store(const WifiCfg& c) {
     nvs_handle_t h;
-    if (nvs_open("wifi", NVS_READWRITE, &h) != ESP_OK) return false;
-    nvs_set_str(h, "pass", p);
+    if (nvs_open("wifi", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "on", c.on ? 1 : 0);
+    nvs_set_u8(h, "client", c.client ? 1 : 0);
+    nvs_set_str(h, "pass", c.pass);
+    nvs_set_str(h, "home", c.home);
+    nvs_set_str(h, "hpass", c.home_pass);
+    nvs_set_str(h, "host", c.host);
     nvs_commit(h);
     nvs_close(h);
     Guard g;  // other tasks copy it under the lock (settings_access)
-    std::snprintf(s_pass, sizeof s_pass, "%s", p);
-    return true;  // takes effect after reboot
+    s_cfg = c;  // takes effect after reboot
 }
 
-void wifi_set_on(bool on) {
-    nvs_handle_t h;
-    if (nvs_open("wifi", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_set_u8(h, "on", on ? 1 : 0);
-    nvs_commit(h);
-    nvs_close(h);
+static void set_addr(const char* fmt, ...) {
+    char b[sizeof s_addr];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
     Guard g;
-    s_on = on;  // takes effect after reboot
+    std::memcpy(s_addr, b, sizeof s_addr);
 }
 
-static void on_wifi_event(void*, esp_event_base_t, int32_t id, void*) {
-    if (id == WIFI_EVENT_AP_STACONNECTED) ++s_clients;
-    if (id == WIFI_EVENT_AP_STADISCONNECTED && s_clients > 0) --s_clients;
+static void on_wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
+    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        const auto* ev = static_cast<ip_event_got_ip_t*>(data);
+        set_addr(IPSTR, IP2STR(&ev->ip_info.ip));
+        ESP_LOGI(TAG, "joined \"%s\": http://%s.local/ or http://%s/", s_cfg.home, s_cfg.host, s_addr);
+        return;
+    }
+    if (base != WIFI_EVENT) return;
+    switch (id) {
+        case WIFI_EVENT_AP_STACONNECTED: ++s_clients; break;
+        case WIFI_EVENT_AP_STADISCONNECTED: if (s_clients > 0) --s_clients; break;
+        case WIFI_EVENT_STA_START: esp_wifi_connect(); break;
+        case WIFI_EVENT_STA_DISCONNECTED: {
+            const auto* ev = static_cast<wifi_event_sta_disconnected_t*>(data);
+            switch (ev->reason) {
+                case WIFI_REASON_AUTH_FAIL:
+                case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+                case WIFI_REASON_HANDSHAKE_TIMEOUT:
+                    set_addr("wrong password");
+                    break;
+                case WIFI_REASON_NO_AP_FOUND:
+                    set_addr("network not found");
+                    break;
+                default:
+                    set_addr("not connected (%d)", ev->reason);
+                    break;
+            }
+            ESP_LOGW(TAG, "\"%s\": %s, retrying in 5 s", s_cfg.home, s_addr);
+            esp_timer_start_once(s_retry, 5 * 1000 * 1000);  // keep trying: no fallback to AP
+            break;
+        }
+        default: break;
+    }
 }
 
 // ------------------------------------------------------------------ JSON helpers
@@ -333,36 +388,77 @@ static void start_http() {
 }
 
 // ------------------------------------------------------------------ start
+static void start_mdns(const char* host) {
+    if (mdns_init() != ESP_OK) {
+        ESP_LOGE(TAG, "mDNS failed");
+        return;
+    }
+    mdns_hostname_set(host);
+    mdns_instance_name_set("Hotplate");
+    mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+}
+
 void start_web() {
     load_wifi_settings();
-    if (!s_on) {
+    const WifiCfg c = s_cfg;
+    if (!c.on) {
+        set_addr("Wi-Fi off");
         ESP_LOGI(TAG, "Wi-Fi off (menu Network, or console: set wifi.on on)");
         return;
     }
     esp_netif_init();
     esp_event_loop_create_default();
-    esp_netif_create_default_wifi_ap();
+    s_client = c.client;
+    esp_netif_t* nif = s_client ? esp_netif_create_default_wifi_sta() : esp_netif_create_default_wifi_ap();
+    esp_netif_set_hostname(nif, c.host);  // the name the router lists
     wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
     if (esp_wifi_init(&ic) != ESP_OK) {
+        set_addr("Wi-Fi failed");
         ESP_LOGE(TAG, "Wi-Fi init failed");
         return;
     }
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi_event, nullptr);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi_event, nullptr);
     wifi_config_t wc = {};
-    std::memcpy(wc.ap.ssid, s_ssid, std::strlen(s_ssid));
-    wc.ap.ssid_len = static_cast<uint8_t>(std::strlen(s_ssid));
-    std::memcpy(wc.ap.password, s_pass, std::strlen(s_pass));
-    wc.ap.channel = 6;
-    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
-    wc.ap.max_connection = 4;
-    esp_wifi_set_mode(WIFI_MODE_AP);
-    esp_wifi_set_config(WIFI_IF_AP, &wc);
+    if (s_client) {
+        if (!c.home[0]) {
+            set_addr("no network set");
+            ESP_LOGW(TAG, "client mode, but no home network set (menu Network, or: set wifi.home ...)");
+            return;
+        }
+        const esp_timer_create_args_t ta = {
+            .callback = [](void*) { esp_wifi_connect(); }, .arg = nullptr,
+            .dispatch_method = ESP_TIMER_TASK, .name = "wifi_retry", .skip_unhandled_events = true};
+        esp_timer_create(&ta, &s_retry);
+        std::memcpy(wc.sta.ssid, c.home, std::strlen(c.home));
+        std::memcpy(wc.sta.password, c.home_pass, std::strlen(c.home_pass));
+        wc.sta.threshold.authmode = c.home_pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        set_addr("connecting");
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        esp_wifi_set_config(WIFI_IF_STA, &wc);
+    } else {
+        std::memcpy(wc.ap.ssid, s_ssid, std::strlen(s_ssid));
+        wc.ap.ssid_len = static_cast<uint8_t>(std::strlen(s_ssid));
+        std::memcpy(wc.ap.password, c.pass, std::strlen(c.pass));
+        wc.ap.channel = 6;
+        wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        wc.ap.max_connection = 4;
+        esp_wifi_set_mode(WIFI_MODE_AP);
+        esp_wifi_set_config(WIFI_IF_AP, &wc);
+        set_addr("192.168.4.1");
+    }
     if (esp_wifi_start() != ESP_OK) {
+        set_addr("Wi-Fi failed");
         ESP_LOGE(TAG, "Wi-Fi start failed");
         return;
     }
+    start_mdns(c.host);
     start_http();
-    ESP_LOGI(TAG, "Wi-Fi AP \"%s\" password \"%s\" -> http://192.168.4.1/", s_ssid, s_pass);
+    if (s_client)
+        ESP_LOGI(TAG, "Wi-Fi client of \"%s\", name %s.local", c.home, c.host);
+    else
+        ESP_LOGI(TAG, "Wi-Fi AP \"%s\" password \"%s\" -> http://192.168.4.1/ or http://%s.local/",
+                 s_ssid, c.pass, c.host);
 }
 
 }  // namespace app

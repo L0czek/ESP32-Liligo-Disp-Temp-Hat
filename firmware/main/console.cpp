@@ -188,9 +188,20 @@ static int cmd_all(int argc, char** argv) {
 }
 
 static int cmd_wifi(int, char**) {
-    std::printf("Wi-Fi %s  SSID %s  password %s  clients %d  -> http://192.168.4.1/\n",
-                wifi_on() ? "on" : "off", wifi_ssid(), wifi_pass(), wifi_clients());
-    std::printf("change with 'set wifi.on' / 'set wifi.pass' (after reboot)\n");
+    WifiCfg w;
+    wifi_settings(&w);
+    char addr[24];
+    {
+        Guard g;
+        std::snprintf(addr, sizeof addr, "%s", wifi_address());
+    }
+    if (w.client)
+        std::printf("Wi-Fi %s  client of \"%s\"  IP %s  -> http://%s.local/\n", w.on ? "on" : "off",
+                    w.home, addr, w.host);
+    else
+        std::printf("Wi-Fi %s  access point %s  password %s  clients %d  -> http://192.168.4.1/ or http://%s.local/\n",
+                    w.on ? "on" : "off", wifi_ssid(), w.pass, wifi_clients(), w.host);
+    std::printf("change with 'settings wifi' / 'set wifi.<key> ...' (after reboot)\n");
     return 0;
 }
 

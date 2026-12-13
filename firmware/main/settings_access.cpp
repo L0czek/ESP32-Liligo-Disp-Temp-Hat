@@ -18,10 +18,17 @@ static void fill_env(core::Env& e, core::SensorSeen* seen) {
         seen[i] = {g_live.ow[i].rom, g_live.ow[i].ok ? g_live.ow[i].c : NAN};
     e.sensors = seen;
     e.nsensors = g_live.ow_count;
-    e.wifi_on = wifi_on();
-    std::snprintf(e.wifi_pass, sizeof e.wifi_pass, "%s", wifi_pass());
+    WifiCfg w;
+    wifi_settings(&w);
+    e.wifi_on = w.on;
+    e.wifi_client = w.client;
+    std::snprintf(e.wifi_pass, sizeof e.wifi_pass, "%s", w.pass);
+    std::snprintf(e.home_ssid, sizeof e.home_ssid, "%s", w.home);
+    std::snprintf(e.home_pass, sizeof e.home_pass, "%s", w.home_pass);
+    std::snprintf(e.hostname, sizeof e.hostname, "%s", w.host);
     e.ssid = wifi_ssid();
     e.clients = wifi_clients();
+    e.address = wifi_address();
 }
 
 void read_settings(const std::function<void(const core::Env&)>& f) {
@@ -50,8 +57,14 @@ core::Result change_setting(const std::function<core::Result(core::Env&)>& f) {
     if (!r.ok) return r;
     if (r.cfg_changed) settings_save();
     if (r.wifi_changed) {
-        if (e.wifi_on != wifi_on()) wifi_set_on(e.wifi_on);
-        if (std::strcmp(e.wifi_pass, wifi_pass())) wifi_set_pass(e.wifi_pass);
+        WifiCfg w;
+        w.on = e.wifi_on;
+        w.client = e.wifi_client;
+        std::snprintf(w.pass, sizeof w.pass, "%s", e.wifi_pass);
+        std::snprintf(w.home, sizeof w.home, "%s", e.home_ssid);
+        std::snprintf(w.home_pass, sizeof w.home_pass, "%s", e.home_pass);
+        std::snprintf(w.host, sizeof w.host, "%s", e.hostname);
+        wifi_store(w);
     }
     return r;
 }
