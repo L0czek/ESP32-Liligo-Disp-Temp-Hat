@@ -5,9 +5,38 @@
 #include <cstdio>
 #include <string>
 
+#include "menu.h"
 #include "screens.h"
 
 using namespace gfx;
+
+namespace {
+// Settings for the menu frames: this unit's U7/U8 and one probe on the bus.
+struct DemoHost : MenuHost {
+    core::Settings cfg;
+    core::Env env;
+    core::SensorSeen seen[3] = {{0xa7000011755a0328ULL, 25.1f}, {0xbf00001175544928ULL, 23.4f},
+                                {0x1200001199887728ULL, 22.8f}};
+    DemoHost() {
+        env.cfg = &cfg;
+        env.sensors = seen;
+        env.nsensors = 3;
+        env.ssid = "hat-C6C9";
+        env.clients = 1;
+        std::snprintf(env.wifi_pass, sizeof env.wifi_pass, "84k5r2whvt");
+        cfg.cj_top_rom = seen[0].rom;
+        cfg.cj_bottom_rom = seen[1].rom;
+        cfg.ch[0].enabled = cfg.ch[2].enabled = true;
+        cfg.ch[2].setpoint_c = 180;
+        cfg.learned_cold_w[2] = 96;
+        cfg.learned_hot_w[2] = 47;
+    }
+    void read(const std::function<void(const core::Env&)>& f) override { f(env); }
+    core::Result change(const std::function<core::Result(core::Env&)>& f) override { return f(env); }
+    void reset_learned() override {}
+    bool calibrate_current(float, char*, size_t) override { return true; }
+};
+}  // namespace
 
 static void save(const Framebuffer& fb, const std::string& path) {
     FILE* f = std::fopen(path.c_str(), "wb");
@@ -97,6 +126,54 @@ int main(int argc, char** argv) {
     pv.setpoint_c = 200;
     draw_plate(fb, pv);
     save(fb, dir + "/plate_hot_off.pbm");
+    DemoHost h;
+    Menu m(h);
+    m.open();
+    m.draw(fb, true);
+    save(fb, dir + "/menu_top.pbm");
+    m.event(Ev::Push, 0);  // Channels
+    m.event(Ev::Rotate, 2);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_channels.pbm");
+    m.event(Ev::Push, 0);  // TC2
+    m.event(Ev::Rotate, 3);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_channel.pbm");
+    m.event(Ev::Push, 0);  // edit Max temp
+    m.event(Ev::Rotate, 1);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_edit_number.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 3);  // Cold junct.
+    m.event(Ev::Push, 0);
+    m.event(Ev::Rotate, 2);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_choice.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 2);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_channel_end.pbm");
+    h.env.heating[2] = true;
+    m.event(Ev::Rotate, -8);  // Fitted
+    m.event(Ev::Push, 0);     // refused while heating
+    m.draw(fb, true);
+    save(fb, dir + "/menu_refused.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 1);   // Sensors
+    m.event(Ev::Push, 0);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_sensors.pbm");
+    m.event(Ev::Back, 0);
+    m.event(Ev::Rotate, 3);   // Network
+    m.event(Ev::Push, 0);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_network.pbm");
+    m.event(Ev::Rotate, 1);
+    m.event(Ev::Push, 0);     // password editor
+    for (const char* c = "abc"; *c; ++c) m.event(Ev::Push, 0), m.event(Ev::Rotate, 1);
+    m.draw(fb, true);
+    save(fb, dir + "/menu_password.pbm");
     std::printf("written to %s\n", dir.c_str());
     return 0;
 }

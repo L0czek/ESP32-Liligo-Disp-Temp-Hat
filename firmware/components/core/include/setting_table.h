@@ -51,6 +51,7 @@ struct Info {
     bool reboot;        // applies after a reboot
     float min, max, step;
     uint8_t decimals;
+    const char* zero_text;  // shown instead of 0 (e.g. "never"), or nullptr
 };
 
 struct Result {

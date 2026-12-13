@@ -413,7 +413,7 @@ void group_of(Ref r, char* buf, size_t n) {
 
 Info info(Ref r) {
     const Def& d = kDefs[r.def];
-    return {d.label, d.unit, d.kind, d.reboot, d.min, d.max, d.step, d.dec};
+    return {d.label, d.unit, d.kind, d.reboot, d.min, d.max, d.step, d.dec, d.zero_text};
 }
 
 void format(Ref r, const Env& e, char* buf, size_t n) {

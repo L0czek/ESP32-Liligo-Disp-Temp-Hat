@@ -13,12 +13,24 @@ target_include_directories(test_core PRIVATE
     ${FW}/components/core/include
     ${FW}/components/board/include)
 
-add_executable(render_screens
-    render_screens.cpp
+set(GFX_SRC
     ${FW}/components/gfx/src/framebuffer.cpp
     ${FW}/components/gfx/src/fonts.cpp
-    ${FW}/components/gfx/src/screens.cpp)
-target_include_directories(render_screens PRIVATE ${FW}/components/gfx/include)
+    ${FW}/components/gfx/src/screens.cpp
+    ${FW}/components/gfx/src/menu.cpp
+    ${FW}/components/core/src/setting_table.cpp
+    ${FW}/components/core/src/power_manager.cpp
+    ${FW}/components/core/src/thermo.cpp)
+set(GFX_INC
+    ${FW}/components/gfx/include
+    ${FW}/components/core/include
+    ${FW}/components/board/include)
+
+add_executable(render_screens render_screens.cpp ${GFX_SRC})
+target_include_directories(render_screens PRIVATE ${GFX_INC})
+
+add_executable(test_menu test_menu.cpp ${GFX_SRC})
+target_include_directories(test_menu PRIVATE ${GFX_INC})
 
 add_executable(test_settings
     test_settings.cpp
