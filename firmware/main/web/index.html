@@ -67,6 +67,7 @@
          border:1px solid var(--line); border-radius:6px; }
   .note { font-size:13px; color:var(--mute); }
   .note.err { color:var(--warn); }
+  .set.editing { background:#eef4ff; margin:0 -8px; padding:6px 8px; border-radius:6px; }
 </style>
 </head>
 <body>
@@ -207,48 +208,66 @@ async function refresh() {
   } catch (e) { $('conn').textContent = 'no connection'; }
 }
 // ---------------------------------------------------------------- settings view
+// Rows show their value with an Edit button; editing opens an input for that one row.
+// The view refreshes every 2 s (changes from the panel or console show up), but never
+// while a row is being edited, so nothing typed is lost.
+let view = 'hot';
+let lastList = null;
+let editKey = null;   // the row being edited, or null
+const openGroups = new Set(['Channels']);
+const notes = {};     // key -> {text, err, until}
+
 function show(v) {
+  view = v;
   $('hot').hidden = v !== 'hot';
   $('set').hidden = v !== 'set';
   $('tabhot').classList.toggle('on', v === 'hot');
   $('tabset').classList.toggle('on', v === 'set');
   if (v === 'set') loadSettings();
 }
-const openGroups = new Set(['Channels']);
-const notes = {};  // key -> [text, isError], shown after the next reload
 
 async function loadSettings() {
   try {
     const r = await fetch('/api/settings', { cache: 'no-store' });
-    renderSettings(await r.json());
-  } catch (e) { $('settings').textContent = 'no connection'; }
+    lastList = await r.json();
+    if (!editKey) renderSettings();
+  } catch (e) { if (!lastList) $('settings').textContent = 'no connection'; }
+}
+setInterval(() => { if (view === 'set' && !editKey) loadSettings(); }, 2000);
+
+function note(key, text, err) { notes[key] = { text, err, until: Date.now() + 8000 }; }
+
+async function send(url, body) {
+  try {
+    const r = await fetch(url, body === undefined ? { method: 'POST' } : { method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    return await r.json();
+  } catch (e) { return { ok: false, msg: 'no connection' }; }
 }
 
 async function setSetting(key, value) {
-  let j;
-  try {
-    const r = await fetch('/api/set', { method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(value) });
-    j = await r.json();
-  } catch (e) { j = { ok: false, msg: 'no connection' }; }
-  notes[key] = j.ok ? [j.reboot ? 'saved, applies after a reboot' : 'saved', false] : [j.msg || 'refused', true];
+  const j = await send('/api/set', 'key=' + encodeURIComponent(key) + '&value=' + encodeURIComponent(value));
+  note(key, j.ok ? (j.reboot ? 'saved, applies after a reboot' : 'saved') : (j.msg || 'refused'), !j.ok);
+  editKey = null;
   loadSettings();
 }
 
 async function action(url, key) {
-  let j;
-  try { j = await (await fetch(url, { method: 'POST' })).json(); }
-  catch (e) { j = { ok: false, msg: 'no connection' }; }
-  notes[key] = [j.msg || (j.ok ? 'done' : 'refused'), !j.ok];
+  const j = await send(url);
+  note(key, j.msg || (j.ok ? 'done' : 'refused'), !j.ok);
+  editKey = null;
   loadSettings();
 }
+
+function edit(key) { editKey = key; renderSettings(); }
+function cancelEdit() { editKey = null; renderSettings(); loadSettings(); }
 
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
   for (const k of kids) e.append(k);
   return e;
 };
+const unitText = u => u === 'C' ? '°C' : u;
 
 function group(name, path) {
   const d = el('details', { className: 'card group' }, el('summary', { textContent: name }));
@@ -257,48 +276,63 @@ function group(name, path) {
   return d;
 }
 
-function control(s) {
-  const unit = s.unit ? el('span', { className: 'mute', textContent: s.unit === 'C' ? '°C' : s.unit }) : '';
-  switch (s.kind) {
-    case 'number': {
-      const i = el('input', { type: 'number', min: s.min, max: s.max, step: s.step, value: s.num });
-      i.onchange = () => setSetting(s.key, i.value);
-      return [i, unit];
-    }
-    case 'choice': {
-      const sel = el('select');
-      s.choices.forEach((c, n) => sel.append(el('option', { value: n, textContent: c, selected: n === s.index })));
-      sel.onchange = () => setSetting(s.key, s.choices[sel.value].split(' ')[0]);
-      return [sel];
-    }
-    case 'toggle': {
-      const c = el('input', { type: 'checkbox', checked: s.index === 1 });
-      c.onchange = () => setSetting(s.key, c.checked ? 'on' : 'off');
-      return [c];
-    }
-    case 'text': {
-      const t = el('input', { type: 'text', value: s.value, minLength: s.min, maxLength: s.max,
-                              autocomplete: 'off', spellcheck: false });
-      const b = el('button', { textContent: 'Save', onclick: () => setSetting(s.key, t.value) });
-      return [t, b];
-    }
-    default:
-      return [el('b', { textContent: s.value })];
+// The input for one setting while it is edited, and how to read its value.
+function editor(s) {
+  let input, read;
+  if (s.kind === 'number') {
+    input = el('input', { type: 'number', min: s.min, max: s.max, step: s.step, value: s.num });
+    read = () => input.value;
+  } else if (s.kind === 'choice') {
+    input = el('select');
+    s.choices.forEach((c, n) => input.append(el('option', { value: n, textContent: c, selected: n === s.index })));
+    read = () => s.choices[input.value].split(' ')[0];  // a sensor goes by its id
+  } else {  // text
+    input = el('input', { type: 'text', value: s.value, minLength: s.min, maxLength: s.max,
+                          autocomplete: 'off', spellcheck: false });
+    read = () => input.value;
   }
+  return [input, read];
+}
+
+function editRow(key, input, read, extra = [], save = () => setSetting(key, read())) {
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') save();
+    if (e.key === 'Escape') cancelEdit();
+  });
+  setTimeout(() => input.focus(), 0);
+  return [input, ...extra, el('button', { className: 'primary', textContent: 'Save', onclick: save }),
+          el('button', { textContent: 'Cancel', onclick: cancelEdit })];
+}
+
+function controls(s) {
+  if (editKey === s.key) {
+    const [input, read] = editor(s);
+    return editRow(s.key, input, read, s.unit ? [el('span', { className: 'mute', textContent: unitText(s.unit) })] : []);
+  }
+  if (s.kind === 'toggle')  // one click, and the button says what it does
+    return [el('b', { textContent: s.value }),
+            el('button', { textContent: s.index ? 'Switch off' : 'Switch on', disabled: !!editKey,
+                           onclick: () => setSetting(s.key, s.index ? 'off' : 'on') })];
+  const shown = s.kind === 'number' ? (s.value === 'never' ? 'never' : s.num + (s.unit ? ' ' + unitText(s.unit) : ''))
+              : s.kind === 'choice' ? s.choices[s.index] ?? s.value : s.value;
+  const v = el('b', { textContent: shown });
+  if (s.kind === 'info') return [v];
+  return [v, el('button', { textContent: 'Edit', disabled: !!editKey, onclick: () => edit(s.key) })];
 }
 
 function row(label, ctl, key) {
   const n = notes[key];
-  const note = n ? el('span', { className: 'note' + (n[1] ? ' err' : ''), textContent: n[0] }) : '';
-  return el('div', { className: 'set' }, el('div', { textContent: label }),
+  const note = n && n.until > Date.now() ? el('span', { className: 'note' + (n.err ? ' err' : ''), textContent: n.text }) : '';
+  return el('div', { className: 'set' + (editKey === key ? ' editing' : '') }, el('div', { textContent: label }),
             el('div', { className: 'ctl' }, ...ctl, note));
 }
 
-function renderSettings(list) {
+function renderSettings() {
+  if (!lastList) return;
   const root = $('settings');
   root.replaceChildren();
   const groups = new Map();  // "Channels" -> Map("TC2" -> [settings]); others -> Map("" -> [...])
-  for (const s of list) {
+  for (const s of lastList) {
     const [g, sub = ''] = s.group.split('/');
     if (!groups.has(g)) groups.set(g, new Map());
     const m = groups.get(g);
@@ -309,25 +343,29 @@ function renderSettings(list) {
     const gd = group(g, g);
     for (const [sub, items] of subs) {
       const box = sub ? group(sub + ' (K' + (+sub.slice(2) + 1) + ')', g + '/' + sub) : gd;
-      for (const s of items)
-        box.append(row(s.label + (s.reboot ? ' *' : ''), control(s), s.key));
+      for (const s of items) box.append(row(s.label + (s.reboot ? ' *' : ''), controls(s), s.key));
       if (sub) gd.append(box);
     }
     if (g === 'Sensors') {
-      const a = el('input', { type: 'number', min: 0, step: 0.01, placeholder: 'meter A' });
-      const b = el('button', { textContent: 'Calibrate',
-        onclick: () => a.value && action('/api/action?name=calibrate&amps=' + encodeURIComponent(a.value), 'cal') });
-      gd.append(row('Calibrate current', [a, el('span', { className: 'mute', textContent: 'A, from a meter, with current flowing' }), b], 'cal'));
+      let ctl;
+      if (editKey === 'cal') {
+        const a = el('input', { type: 'number', min: 0, step: 0.01, placeholder: 'meter A' });
+        ctl = editRow('cal', a, () => a.value,
+          [el('span', { className: 'mute', textContent: 'A on a meter, with current flowing' })],
+          () => a.value && action('/api/action?name=calibrate&amps=' + encodeURIComponent(a.value), 'cal'));
+      } else {
+        ctl = [el('button', { textContent: 'Calibrate…', disabled: !!editKey, onclick: () => edit('cal') })];
+      }
+      gd.append(row('Calibrate current', ctl, 'cal'));
     }
     if (g === 'Power') {
-      const b = el('button', { textContent: 'Reset learned powers',
+      const b = el('button', { textContent: 'Reset learned powers', disabled: !!editKey,
         onclick: () => confirm('Forget every heater\'s learned power?') && action('/api/action?name=reset_learned', 'reset') });
       gd.append(row('Learned powers', [b], 'reset'));
     }
     root.append(gd);
   }
   root.append(el('div', { className: 'note', textContent: '* applies after a reboot' }));
-  for (const k in notes) delete notes[k];
 }
 
 refresh();
