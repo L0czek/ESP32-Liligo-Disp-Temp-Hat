@@ -53,7 +53,8 @@ struct GroupView {
 struct PlateView {
     int enabled = 0;           // heaters fitted
     int valid = 0;             // probes with a reading
-    float temp_c = 0;          // plate temperature (average of the probes)
+    float temp_c = 0;          // average of the fitted probes
+    float ambient_c = NAN;     // the board's U7/U8: the bar starts here; NaN hides the bar
     float max_c = 0;           // hottest probe (for HOT)
     float setpoint_c = 0;
     bool setpoint_pending = false;  // being turned, not stored yet
@@ -61,8 +62,13 @@ struct PlateView {
     bool ready = false;        // heating and within +-3 C of the setpoint
     bool hot = false;          // surface above 50 C
     float power_w = 0;
+    float budget_w = 0;        // power the heaters may draw together: the power bar's full
     bool blink = false;
 };
+// Temperature bar: 0 at ambient, 1 at the setpoint (clamped); NaN = hide it.
+float plate_progress(const PlateView& p);
+// Power bar: power over budget (clamped); NaN = hide it.
+float power_fraction(const PlateView& p);
 // Main screen (all heaters): turn = setpoint, push = start / stop.
 void draw_plate(Framebuffer& fb, const PlateView& p);
 

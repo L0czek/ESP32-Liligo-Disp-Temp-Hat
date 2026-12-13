@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
     save(fb, dir + "/all.pbm");
     PlateView pv;
     pv.enabled = 8; pv.valid = 8; pv.temp_c = 151.3f; pv.max_c = 158; pv.setpoint_c = 180;
-    pv.heating = true; pv.power_w = 312; pv.hot = true;
+    pv.heating = true; pv.power_w = 312; pv.hot = true; pv.ambient_c = 23; pv.budget_w = 440;
     draw_plate(fb, pv);
     save(fb, dir + "/plate_heating.pbm");
     pv.heating = false; pv.temp_c = 86; pv.power_w = 0; pv.blink = true; pv.setpoint_pending = true;

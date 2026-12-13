@@ -160,11 +160,12 @@ changed there (nothing heats during STOP).
 All eight heaters heat **one object**, so the panel works like a stove knob. It starts here.
 
 ```
-▌HEATING▐            312W     state: OFF / HEATING / READY (±3 °C) / HOT (>50 °C, blinks)
+▌HEATING▐  [████░] 312W     state: OFF / HEATING / READY (±3 °C) / HOT (>50 °C, blinks);
+                              power, and a bar of it over the budget (full = budget)
 ─────────────────────
        151 °C                 average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
-[██████████████░░░░]          progress towards the setpoint
+[██████████████░░░░]          from ambient (U7/U8) to the setpoint; hidden without U7/U8
      push:stop  hold:menu
 ```
 

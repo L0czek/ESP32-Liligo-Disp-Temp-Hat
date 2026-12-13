@@ -176,6 +176,20 @@ void draw_service(Framebuffer& fb, const SystemView& s, const ChannelView ch[8],
     }
 }
 
+static float clamp01(float f) { return f < 0 ? 0 : f > 1 ? 1 : f; }
+
+float plate_progress(const PlateView& p) {
+    if (p.valid == 0 || std::isnan(p.ambient_c) || std::isnan(p.temp_c)) return NAN;
+    const float span = p.setpoint_c - p.ambient_c;
+    if (span <= 0) return p.temp_c >= p.setpoint_c ? 1.0f : 0.0f;
+    return clamp01((p.temp_c - p.ambient_c) / span);
+}
+
+float power_fraction(const PlateView& p) {
+    if (!(p.budget_w > 0) || std::isnan(p.power_w)) return NAN;
+    return clamp01(p.power_w / p.budget_w);
+}
+
 void draw_plate(Framebuffer& fb, const PlateView& p) {
     fb.clear();
     char buf[32];
@@ -188,8 +202,16 @@ void draw_plate(Framebuffer& fb, const PlateView& p) {
     } else {
         fb.text(2, 1, st);
     }
+    // Power: the watts, and left of them a small bar of power over the budget.
     std::snprintf(buf, sizeof buf, "%.0fW", p.power_w);
     text_right(fb, Framebuffer::kW, 1, buf);
+    const float pf = power_fraction(p);
+    if (!std::isnan(pf)) {
+        constexpr int bw = 30;
+        const int bx = Framebuffer::kW - Framebuffer::text_width("888W") - 4 - bw;  // fixed: no jumping
+        fb.rect(bx, 2, bw, 5);
+        fb.fill(bx + 1, 3, static_cast<int>((bw - 2) * pf + 0.5f), 3);
+    }
     fb.hline(0, 10, Framebuffer::kW);
 
     if (p.enabled == 0) {
@@ -209,11 +231,10 @@ void draw_plate(Framebuffer& fb, const PlateView& p) {
     fb.text(sx, 37, buf);
     if (p.setpoint_pending) fb.invert(sx - 2, 36, sw + 3, 9);
 
-    // Progress towards the setpoint.
-    fb.rect(4, 47, 120, 6);
-    if (p.valid && p.setpoint_c > 0) {
-        float f = p.temp_c / p.setpoint_c;
-        f = f < 0 ? 0 : f > 1 ? 1 : f;
+    // Temperature from ambient (U7/U8) to the setpoint; no bar without ambient.
+    const float f = plate_progress(p);
+    if (!std::isnan(f)) {
+        fb.rect(4, 47, 120, 6);
         fb.fill(5, 48, static_cast<int>(118 * f), 4);
     }
     // "hold" = keep the knob pressed (0.8 s): the settings menu.

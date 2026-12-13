@@ -434,6 +434,10 @@ static void render(bool blink) {
             }
             if (pv.valid) pv.temp_c = sum / pv.valid;
             pv.power_w = g_live.power_w;
+            pv.budget_w = g_cfg.power.budget_w();
+            // Ambient = the board's U7/U8 (the cold-junction pair, in free air at the terminals).
+            const float t = g_live.cj_top, b = g_live.cj_bottom;
+            pv.ambient_c = std::isnan(t) ? b : std::isnan(b) ? t : (t + b) / 2;
         }
         pv.setpoint_c = s_sp_pending ? s_edit_sp : plate_setpoint();
         pv.setpoint_pending = s_sp_pending;

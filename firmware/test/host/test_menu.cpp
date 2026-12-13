@@ -312,6 +312,40 @@ static void diag_pages() {
     CHECK(gfx::diag_page_count(v) == 3);
 }
 
+// Main screen bars. Temperature: from ambient (U7/U8) to the setpoint; hidden (NaN) without
+// ambient or a reading. Power: watts over the budget.
+static void plate_bars() {
+    gfx::PlateView p;
+    p.valid = 3;
+    p.ambient_c = 22.0f;
+    p.setpoint_c = 180.0f;
+    p.temp_c = 101.0f;
+    NEAR(gfx::plate_progress(p), 0.5f, 1e-4);
+    p.temp_c = 15.0f;
+    NEAR(gfx::plate_progress(p), 0.0f, 1e-6);   // below ambient: empty
+    p.temp_c = 190.0f;
+    NEAR(gfx::plate_progress(p), 1.0f, 1e-6);   // above the setpoint: full
+    p.setpoint_c = 20.0f;                       // setpoint at or below ambient
+    p.temp_c = 21.0f;
+    NEAR(gfx::plate_progress(p), 1.0f, 1e-6);
+    p.temp_c = 19.0f;
+    NEAR(gfx::plate_progress(p), 0.0f, 1e-6);
+    p.setpoint_c = 180.0f;
+    p.ambient_c = NAN;                          // U7 and U8 missing: hidden
+    CHECK(std::isnan(gfx::plate_progress(p)));
+    p.ambient_c = 22.0f;
+    p.valid = 0;                                // no probe reading: hidden
+    CHECK(std::isnan(gfx::plate_progress(p)));
+
+    p.budget_w = 440.0f;
+    p.power_w = 220.0f;
+    NEAR(gfx::power_fraction(p), 0.5f, 1e-4);
+    p.power_w = 600.0f;                         // a start surge over budget: full
+    NEAR(gfx::power_fraction(p), 1.0f, 1e-6);
+    p.budget_w = 0;
+    CHECK(std::isnan(gfx::power_fraction(p)));
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -325,6 +359,7 @@ int main() {
     menu_open_at_channel();
     menu_screen_lines();
     diag_pages();
+    plate_bars();
     menu_actions_and_exit();
     menu_service_refused_during_stop();
     if (g_fail) {
