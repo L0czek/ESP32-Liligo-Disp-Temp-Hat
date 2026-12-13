@@ -34,6 +34,11 @@ using namespace core::max31856;
 // /DRDY after 184 ms (datasheet: 169..185 ms at 50 Hz, -25 ms with the internal CJ sensor
 // off, + up to 44 ms for the OCFAULT=01 test).
 constexpr uint32_t kTcTimeoutMs = 300;
+// A failed reading (no answer, OPEN, ...) is reported only on the 3rd in a row: one wobble
+// of a loose plug must not latch the heater OFF. Until then the last good reading stays
+// (its age still counts towards "stale") and control holds the heater off. 3 sweeps of 8
+// channels take ~5 s at most, about the default stale limit.
+constexpr uint8_t kTcMissesToReport = 3;
 
 enum class Conv { Ready, Empty, Timeout };
 
@@ -103,13 +108,19 @@ static void measure_channel(int n, uint8_t type, const core::CjChoice& cjc) {
 
     Guard g;
     ChannelLive& c = g_live.ch[n];
-    c.no_drdy = ok && conv == Conv::Timeout;
-    c.fault = ok && conv != Conv::Timeout ? sr : 0;
-    c.cj_c = cjr;  // NaN without a result
     c.cj_src = cjc.src;
     c.cj_missing = false;
     g_live.tc_ok = ok && conv != Conv::Timeout;
-    if (ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE))) {
+    const bool good = ready && !(sr & (kSR_OPEN | kSR_OVUV | kSR_TCRANGE));
+    if (!good && c.valid && c.misses + 1 < kTcMissesToReport) {
+        ++c.misses;  // keep the last reading and its time; control holds the heater off
+        return;
+    }
+    c.misses = 0;
+    c.no_drdy = ok && conv == Conv::Timeout;
+    c.fault = ok && conv != Conv::Timeout ? sr : 0;
+    c.cj_c = cjr;  // NaN without a result
+    if (good) {
         c.temp_c = tc;
         c.t_ms = now_ms();
         c.valid = true;

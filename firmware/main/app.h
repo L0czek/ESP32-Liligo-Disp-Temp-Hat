@@ -32,6 +32,7 @@ struct ChannelLive {
     bool cj_missing = false;   // the configured reference has no reading: not measured
     uint8_t fault = 0;      // MAX31856 SR
     bool no_drdy = false;
+    uint8_t misses = 0;     // failed readings in a row, not yet reported (measure_task)
     uint32_t t_ms = 0;      // time of the last good reading
     bool valid = false;
     // control

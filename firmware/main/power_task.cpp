@@ -95,6 +95,8 @@ static void control(uint32_t now) {
                 // Heating for runaway_s without the probe seeing a rise: the probe is
                 // probably not on the heater. A ceramic heater in free air burns out.
                 trip(n, "No temperature rise", "Heating, no rise");
+            } else if (c.misses) {
+                desired = false;  // the last reading failed: off until one succeeds (no trip yet)
             } else if (c.mode == Mode::Auto) {
                 // On/off with hysteresis and a minimum switching time (relay wear).
                 const bool d = c.want ? (c.temp_c < cc.setpoint_c)
