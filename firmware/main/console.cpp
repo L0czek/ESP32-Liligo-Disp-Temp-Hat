@@ -108,6 +108,7 @@ static void describe(core::Ref r, const core::Env& e, bool detail, char* buf, si
         if (len < n) len += std::snprintf(buf + len, n - len, fmt, a...);
     };
     if (!detail) return;
+    if (in.help) add("  %s\n", in.help);
     add("  group %s\n", grp);
     if (in.kind == core::Kind::Number) add("  range %g..%g %s, step %g\n", in.min, in.max, in.unit, in.step);
     if (in.kind == core::Kind::Text) add("  %g to %g characters\n", in.min, in.max);

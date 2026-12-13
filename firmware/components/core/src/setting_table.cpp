@@ -144,6 +144,86 @@ const Def kDefs[] = {
 #undef G
 #undef P
 
+// What each setting does. Kept apart from kDefs so that table stays readable; the host
+// test checks every setting has one. Channel settings by their name without "chN.".
+struct Help {
+    const char* name;
+    const char* text;
+};
+const Help kHelp[] = {
+    {"fitted", "Whether a heater and thermocouple are connected to this channel. Only fitted "
+               "channels are measured and can heat; unmarking one also switches it off."},
+    {"tc_type", "Thermocouple type of the probe on this channel (the letter on it or its cable; "
+                "most are K). The wrong type gives wrong temperatures."},
+    {"setpoint", "Target temperature in AUTO. The hotplate screen sets it for every heater at "
+                 "once; it can never be above Max temp."},
+    {"max", "Hard limit: above it the heater is switched off with an alarm, in every mode, "
+            "service mode included. Lowering it also lowers the setpoint if needed."},
+    {"hyst", "AUTO switches the heater on below setpoint minus this, and off at the setpoint. "
+             "Larger means fewer relay clicks and a wider temperature swing."},
+    {"manual", "Duty in MAN mode: the heater is on for this share of every Man. window, "
+               "without looking at the temperature (Max temp still applies)."},
+    {"cj", "Where the cold-junction temperature comes from: board = between U7 and U8 at this "
+           "terminal; internal = the MAX31856's own sensor; or a DS18B20 probe by its id."},
+    {"cold_w", "Measured peak power of this heater when switched on cold (its inrush). Learned "
+               "automatically; used to budget its starts."},
+    {"hot_w", "Measured steady power of this heater once hot. Learned automatically; used to "
+              "budget it while it runs."},
+    {"cj.top", "Which DS18B20 is U7, the sensor at the top end of the terminal row. Channels "
+               "set to 'board' interpolate between U7 and U8."},
+    {"cj.bottom", "Which DS18B20 is U8, the sensor at the bottom end of the terminal row."},
+    {"ina.gain", "Correction factor for the current measurement (shunt tolerance). Set it with "
+                 "Calibrate current, against a meter, with current flowing."},
+    {"power.supply", "Rated power of the 24 V supply that feeds the heaters."},
+    {"power.fraction", "Share of the supply rating heaters may use (0.90 = 90 %): headroom "
+                       "for surges and measurement error."},
+    {"power.reserve", "Power drawn from the same supply by the controller and relays, "
+                      "subtracted from the budget."},
+    {"power.heater", "Rated power of one heater. Used, times Surge, as a heater's start cost "
+                     "until its real peak has been measured."},
+    {"power.surge", "A cold heater draws this many times its rated power when switched on. "
+                    "Used to budget starts until the real peak has been measured."},
+    {"power.interval", "Minimum time between two heaters switching on, so each start's surge "
+                       "is measured before the next one."},
+    {"power.budget", "Power the heaters may draw together: supply x usable - reserve. Over it "
+                     "for 0.5 s, the last heater started is switched off."},
+    {"safety.stale", "A heater is switched off with an alarm if its thermocouple has not given "
+                     "a good reading for this long."},
+    {"safety.runaway_s", "Heating this long without the temperature rising by Runaway rise "
+                         "means the probe is probably not on the heater: it is switched off."},
+    {"safety.runaway_c", "The rise expected within Runaway time while a heater is on."},
+    {"safety.service_s", "In service mode a heater switched on by hand goes off by itself "
+                         "after this long (nothing regulates its temperature then)."},
+    {"safety.min_switch", "AUTO never switches a heater's relay more often than this, to "
+                          "spare the relays."},
+    {"safety.window", "Length of the on/off cycle in MAN mode: Manual duty is the on-share of "
+                      "each window. The heaters' windows are staggered."},
+    {"wifi.on", "Wi-Fi and the web page on or off. Applies after a reboot."},
+    {"wifi.mode", "ap: the controller makes its own network (AP name / AP password). client: "
+                  "it joins Home network. Applies after a reboot."},
+    {"wifi.ip", "The controller's address: open http://<this>/ or http://<Hostname>.local/. "
+                "In client mode, or why it is not connected."},
+    {"wifi.hostname", "Name on the network: the web page is at http://<hostname>.local/, and "
+                      "routers list it by this name. Applies after a reboot."},
+    {"wifi.home", "Client mode: the name (SSID) of the network to join. Applies after a reboot."},
+    {"wifi.home_pass", "Client mode: that network's password, empty for an open network. "
+                       "Applies after a reboot."},
+    {"wifi.pass", "AP mode: the password of the controller's own network (8 to 63 "
+                  "characters). Applies after a reboot."},
+    {"wifi.ssid", "AP mode: the name of the controller's own network (from its MAC address)."},
+    {"wifi.clients", "AP mode: how many devices are connected to the controller's network."},
+    {"display.contrast", "Panel brightness, 0 to 255. Lower also slows OLED burn-in."},
+    {"display.sleep", "Panel goes dark after this long without a key press (0 = never). Alarms "
+                      "and any key wake it."},
+    {"display.rotate", "Turn the picture upside down, for a panel mounted the other way."},
+};
+
+const char* help_for(const char* name) {
+    for (const Help& h : kHelp)
+        if (!std::strcmp(h.name, name)) return h.text;
+    return nullptr;
+}
+
 constexpr int kDefCount = sizeof(kDefs) / sizeof(kDefs[0]);
 constexpr int kPerChannel = 9;  // the first entries of kDefs have group == nullptr
 
@@ -459,7 +539,7 @@ void group_of(Ref r, char* buf, size_t n) {
 
 Info info(Ref r) {
     const Def& d = kDefs[r.def];
-    return {d.label, d.unit, d.kind, d.reboot, d.min, d.max, d.step, d.dec, d.zero_text};
+    return {d.label, d.unit, d.kind, d.reboot, d.min, d.max, d.step, d.dec, d.zero_text, help_for(d.name)};
 }
 
 void format(Ref r, const Env& e, char* buf, size_t n) {
@@ -740,6 +820,8 @@ int to_json(Ref r, const Env& e, char* buf, size_t n) {
     }
     j.field("reboot");
     j.raw(in.reboot ? "true" : "false");
+    j.field("help");
+    j.str(in.help ? in.help : "");
     j.field("value");
     format(r, e, t, sizeof t);
     j.str(t);

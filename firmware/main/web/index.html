@@ -66,6 +66,7 @@
   .set { display:grid; grid-template-columns: 11em 1fr; gap:6px 12px; align-items:center;
          padding:6px 0; border-bottom:1px solid var(--line); }
   .set:last-child { border-bottom:0; }
+  .set .help { grid-column: 1 / -1; font-size:12px; color:var(--mute); margin-top:-2px; }
   .set .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .set select, .set input[type=text], .set input[type=password] { font:inherit; padding:6px 8px;
          border:1px solid var(--line); border-radius:6px; }
@@ -120,7 +121,7 @@
   <div id="msg"></div>
 </main>
 <main id="set" hidden>
-  <div class="mute">The same settings as the panel menu (hold push) and the console (<code>settings</code>).
+  <div class="mute">The same settings as the panel menu (CONFIRM or hold the knob) and the console (<code>settings</code>).
     Changes apply at once unless marked <i>after reboot</i>.</div>
   <div id="settings">loading…</div>
 </main>
@@ -345,11 +346,12 @@ function controls(s) {
   return [v, el('button', { textContent: 'Edit', disabled: !!editKey, onclick: () => edit(s.key) })];
 }
 
-function row(label, ctl, key) {
+function row(label, ctl, key, help) {
   const n = notes[key];
   const note = n && n.until > Date.now() ? el('span', { className: 'note' + (n.err ? ' err' : ''), textContent: n.text }) : '';
   return el('div', { className: 'set' + (editKey === key ? ' editing' : '') }, el('div', { textContent: label }),
-            el('div', { className: 'ctl' }, ...ctl, note));
+            el('div', { className: 'ctl' }, ...ctl, note),
+            help ? el('div', { className: 'help', textContent: help }) : '');
 }
 
 function renderSettings() {
@@ -368,7 +370,7 @@ function renderSettings() {
     const gd = group(g, g);
     for (const [sub, items] of subs) {
       const box = sub ? group(sub + ' (K' + (+sub.slice(2) + 1) + ')', g + '/' + sub) : gd;
-      for (const s of items) box.append(row(s.label + (s.reboot ? ' *' : ''), controls(s), s.key));
+      for (const s of items) box.append(row(s.label + (s.reboot ? ' *' : ''), controls(s), s.key, s.help));
       if (sub) gd.append(box);
     }
     if (g === 'Sensors') {

@@ -292,6 +292,24 @@ static void wifi_client_texts() {
     CHECK(!core::set_text(ref("wifi.ip"), f.env, "1.2.3.4").ok);
 }
 
+// Every setting explains itself (web page, console `get`): present, a sentence, not a novel.
+static void every_setting_has_help() {
+    for (int i = 0; i < core::ref_count(); ++i) {
+        const core::Ref r = core::ref_at(i);
+        const char* h = core::info(r).help;
+        char key[32];
+        core::key_of(r, key, sizeof key);
+        if (!h || std::strlen(h) < 20 || std::strlen(h) > 240) {
+            std::printf("FAIL: help for %s: %s\n", key, h ? h : "(none)");
+            ++g_fail;
+        }
+    }
+    Fixture f;
+    char b[1024];
+    core::to_json(ref("power.surge"), f.env, b, sizeof b);
+    CHECK(std::strstr(b, "\"help\":\"") != nullptr);
+}
+
 static void url_decode_cases() {
     char a[] = "a%26b+c%25";
     core::url_decode(a);
@@ -365,6 +383,7 @@ int main() {
     refused_while_heating();
     wifi_text();
     wifi_client_texts();
+    every_setting_has_help();
     url_decode_cases();
     calibration();
     json_entries();
