@@ -172,6 +172,96 @@ void sensor_format(const Def& d, uint64_t v, char* buf, size_t n) {
         short_id(v, buf, n);
 }
 
+constexpr int kMaxChoices = 24;
+
+bool is_sensor(const Def& d) {
+    return d.sp == Special::CjChannel || d.sp == Special::CjTop || d.sp == Special::CjBottom;
+}
+
+const SensorSeen* seen(const Env& e, uint64_t rom) {
+    for (int i = 0; i < e.nsensors; ++i)
+        if (e.sensors[i].rom == rom) return &e.sensors[i];
+    return nullptr;
+}
+
+int probe_of(const Env& e, uint64_t rom) {  // channel using this ROM as its probe, or -1
+    for (int n = 0; n < kN; ++n)
+        if (e.cfg->ch[n].cj_ref == rom) return n;
+    return -1;
+}
+
+// The values a sensor setting can take now: fixed words first, then the sensors on the
+// bus it may use, then its present value if that sensor is not on the bus (still shown).
+int sensor_list(const Def& d, const Env& e, int ch, uint64_t* out) {
+    int n = 0;
+    auto add = [&](uint64_t v) {
+        for (int i = 0; i < n; ++i)
+            if (out[i] == v) return;
+        if (n < kMaxChoices) out[n++] = v;
+    };
+    if (d.sp == Special::CjChannel) {
+        add(kCjBoard);
+        add(kCjInternal);
+    } else {
+        add(0);
+    }
+    const uint64_t other = d.sp == Special::CjTop ? e.cfg->cj_bottom_rom : e.cfg->cj_top_rom;
+    for (int i = 0; i < e.nsensors; ++i) {
+        const uint64_t rom = e.sensors[i].rom;
+        if (d.sp == Special::CjChannel) {
+            if (rom == e.cfg->cj_top_rom || rom == e.cfg->cj_bottom_rom) continue;
+        } else if (rom == other || probe_of(e, rom) >= 0) {
+            continue;
+        }
+        add(rom);
+    }
+    add(sensor_value(d, e, ch));
+    return n;
+}
+
+// Why this sensor cannot be used here, or nullptr.
+const char* sensor_rule(const Def& d, const Env& e, uint64_t rom, char* buf, size_t n) {
+    const bool word = d.sp == Special::CjChannel ? rom == kCjBoard || rom == kCjInternal : rom == 0;
+    if (word) return nullptr;
+    if (d.sp == Special::CjChannel)
+        return rom == e.cfg->cj_top_rom || rom == e.cfg->cj_bottom_rom ? "that is U7/U8" : nullptr;
+    const int p = probe_of(e, rom);
+    if (p >= 0) {
+        std::snprintf(buf, n, "TC%d's probe", p);
+        return buf;
+    }
+    if (d.sp == Special::CjTop && rom == e.cfg->cj_bottom_rom) return "that is U8";
+    if (d.sp == Special::CjBottom && rom == e.cfg->cj_top_rom) return "that is U7";
+    return nullptr;
+}
+
+void sensor_put(const Def& d, Env& e, int ch, uint64_t v) {
+    if (d.sp == Special::CjChannel) e.cfg->ch[ch].cj_ref = v;
+    if (d.sp == Special::CjTop) e.cfg->cj_top_rom = v;
+    if (d.sp == Special::CjBottom) e.cfg->cj_bottom_rom = v;
+}
+
+// Refused while heating: what a channel measures (fitted, type, its cold junction), and
+// U7/U8, which every board-referenced channel measures with.
+const char* heating_rule(const Def& d, const Env& e, int ch, char* buf, size_t n) {
+    bool stop[kN] = {};
+    if (d.sp == Special::CjTop || d.sp == Special::CjBottom) {
+        for (int c = 0; c < kN; ++c) stop[c] = e.heating[c] && e.cfg->ch[c].cj_ref == kCjBoard;
+    } else if (ch >= 0 && (d.sp == Special::TcType || d.sp == Special::CjChannel ||
+                           !std::strcmp(d.name, "fitted"))) {
+        stop[ch] = e.heating[ch];
+    }
+    size_t len = 0;
+    for (int c = 0; c < kN; ++c) {
+        if (!stop[c]) continue;
+        len += std::snprintf(buf + len, n - len, len ? ", TC%d" : "stop TC%d", c);
+        if (len >= n) len = n - 1;
+    }
+    if (!len) return nullptr;
+    std::snprintf(buf + len, n - len, " first");
+    return buf;
+}
+
 void number_text(const Def& d, float v, char* buf, size_t n) {
     if (d.zero_text && v == 0)
         std::snprintf(buf, n, "%s", d.zero_text);
@@ -208,7 +298,77 @@ Result changed(const Def& d) {
     return r;
 }
 
+Result set_sensor(const Def& d, Env& e, int ch, uint64_t rom) {
+    char buf[48];
+    if (const char* why = sensor_rule(d, e, rom, buf, sizeof buf)) return fail(why);
+    sensor_put(d, e, ch, rom);
+    return changed(d);
+}
+
+// Text to a sensor value: a word (board, internal, none), a 6-digit id of a known sensor,
+// or a full 16-digit ROM.
+bool find_sensor(const Def& d, const Env& e, int ch, const char* text, uint64_t* rom) {
+    uint64_t l[kMaxChoices];
+    const int cnt = sensor_list(d, e, ch, l);
+    char id[24];
+    for (int i = 0; i < cnt; ++i) {
+        sensor_format(d, l[i], id, sizeof id);
+        if (same_word(text, id)) {
+            *rom = l[i];
+            return true;
+        }
+    }
+    auto try_rom = [&](uint64_t v) {
+        if (v <= kCjInternal) return false;
+        short_id(v, id, sizeof id);
+        if (!same_word(text, id)) return false;
+        *rom = v;
+        return true;
+    };
+    for (int i = 0; i < e.nsensors; ++i)
+        if (try_rom(e.sensors[i].rom)) return true;
+    if (try_rom(e.cfg->cj_top_rom) || try_rom(e.cfg->cj_bottom_rom)) return true;
+    for (int n = 0; n < kN; ++n)
+        if (try_rom(e.cfg->ch[n].cj_ref)) return true;
+    if (std::strlen(text) == 16) {
+        char* end = nullptr;
+        const unsigned long long v = std::strtoull(text, &end, 16);
+        if (!*end && v > kCjInternal) {
+            *rom = v;
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
+
+void sensor_id(uint64_t rom, char* buf, size_t n) { short_id(rom, buf, n); }
+
+float calibrated_gain(float gain, float shown_a, float meter_a) {
+    if (!(shown_a >= 0.5f) || !(meter_a > 0)) return NAN;
+    return gain * meter_a / shown_a;
+}
+
+void url_decode(char* s) {
+    auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+    };
+    char* out = s;
+    for (const char* in = s; *in; ++in) {
+        if (*in == '+') {
+            *out++ = ' ';
+        } else if (*in == '%' && hex(in[1]) >= 0 && hex(in[2]) >= 0) {
+            *out++ = static_cast<char>(hex(in[1]) * 16 + hex(in[2]));
+            in += 2;
+        } else {
+            *out++ = *in;
+        }
+    }
+    *out = 0;
+}
 
 int ref_count() { return kPerChannel * kN + (kDefCount - kPerChannel); }
 
@@ -288,15 +448,38 @@ float get_number(Ref r, const Env& e) {
     return d.get ? d.get(e, r.ch) : NAN;
 }
 
-int choice_count(Ref r, const Env&) {
+int choice_count(Ref r, const Env& e) {
     const Def& d = kDefs[r.def];
+    if (is_sensor(d)) {
+        uint64_t l[kMaxChoices];
+        return sensor_list(d, e, r.ch, l);
+    }
     if (d.kind == Kind::Toggle) return 2;
     if (d.sp == Special::TcType) return 8;
     return 0;
 }
 
-void choice_text(Ref r, const Env&, int i, char* buf, size_t n) {
+void choice_text(Ref r, const Env& e, int i, char* buf, size_t n) {
     const Def& d = kDefs[r.def];
+    if (is_sensor(d)) {
+        uint64_t l[kMaxChoices];
+        const int cnt = sensor_list(d, e, r.ch, l);
+        if (i < 0 || i >= cnt) {
+            if (n) buf[0] = 0;
+            return;
+        }
+        char id[12];
+        sensor_format(d, l[i], id, sizeof id);
+        const bool word = d.sp == Special::CjChannel ? i < 2 : i < 1;
+        const SensorSeen* s = word ? nullptr : seen(e, l[i]);
+        if (word)
+            std::snprintf(buf, n, "%s", id);
+        else if (s && !std::isnan(s->c))
+            std::snprintf(buf, n, "%s %.1fC", id, s->c);
+        else
+            std::snprintf(buf, n, "%s --", id);
+        return;
+    }
     if (d.kind == Kind::Toggle)
         std::snprintf(buf, n, "%s", i ? "yes" : "no");
     else if (d.sp == Special::TcType && i >= 0 && i < 8)
@@ -307,12 +490,22 @@ void choice_text(Ref r, const Env&, int i, char* buf, size_t n) {
 
 int choice_index(Ref r, const Env& e) {
     const Def& d = kDefs[r.def];
+    if (is_sensor(d)) {
+        uint64_t l[kMaxChoices];
+        const int cnt = sensor_list(d, e, r.ch, l);
+        const uint64_t v = sensor_value(d, e, r.ch);
+        for (int i = 0; i < cnt; ++i)
+            if (l[i] == v) return i;
+        return -1;
+    }
     if (d.kind == Kind::Toggle || d.sp == Special::TcType) return static_cast<int>(d.get(e, r.ch));
     return -1;
 }
 
 Result set_number(Ref r, Env& e, float v) {
     const Def& d = kDefs[r.def];
+    char why[48];
+    if (heating_rule(d, e, r.ch, why, sizeof why)) return fail(why);
     if (d.kind != Kind::Number) return fail(d.kind == Kind::Info ? "read-only" : "not a number setting");
     return store_number(d, e, r.ch, v);
 }
@@ -320,6 +513,13 @@ Result set_number(Ref r, Env& e, float v) {
 Result set_choice(Ref r, Env& e, int i) {
     const Def& d = kDefs[r.def];
     if (d.kind == Kind::Info) return fail("read-only");
+    char why[48];
+    if (heating_rule(d, e, r.ch, why, sizeof why)) return fail(why);
+    if (is_sensor(d)) {
+        uint64_t l[kMaxChoices];
+        if (i < 0 || i >= sensor_list(d, e, r.ch, l)) return fail("no such choice");
+        return set_sensor(d, e, r.ch, l[i]);
+    }
     if (i < 0 || i >= choice_count(r, e)) return fail("no such choice");
     if (d.kind == Kind::Toggle || d.sp == Special::TcType) {
         d.put(e, r.ch, static_cast<float>(i));
@@ -330,6 +530,13 @@ Result set_choice(Ref r, Env& e, int i) {
 
 Result set_text(Ref r, Env& e, const char* text) {
     const Def& d = kDefs[r.def];
+    char why[48];
+    if (d.kind != Kind::Info && heating_rule(d, e, r.ch, why, sizeof why)) return fail(why);
+    if (is_sensor(d)) {
+        uint64_t rom = 0;
+        if (!find_sensor(d, e, r.ch, text, &rom)) return fail("no such sensor");
+        return set_sensor(d, e, r.ch, rom);
+    }
     switch (d.kind) {
         case Kind::Info:
             return fail("read-only");
@@ -354,8 +561,16 @@ Result set_text(Ref r, Env& e, const char* text) {
             }
             return fail("no such choice");
         }
-        case Kind::Text:
-            return fail("not settable");
+        case Kind::Text: {
+            const size_t len = std::strlen(text);
+            if (len < d.min || len > d.max) {
+                Result res;
+                std::snprintf(res.msg, sizeof res.msg, "%g to %g characters", d.min, d.max);
+                return res;
+            }
+            std::snprintf(e.wifi_pass, sizeof e.wifi_pass, "%s", text);
+            return changed(d);
+        }
     }
     return fail("not settable");
 }

@@ -158,6 +158,122 @@ static void info_is_read_only() {
     CHECK(fmt_is(f.env, "wifi.ssid", "hat-C6C9"));
 }
 
+static const uint64_t kA = 0xa7000011755a0328ULL;  // U7 on this unit
+static const uint64_t kB = 0xbf00001175544928ULL;  // a probe
+static const uint64_t kC = 0x1200001199887728ULL;  // not on the bus
+
+static void sensor_choices() {
+    Fixture f;
+    const core::SensorSeen seen[] = {{kA, 25.1f}, {kB, 23.4f}};
+    f.env.sensors = seen;
+    f.env.nsensors = 2;
+    f.cfg.cj_top_rom = kA;
+    CHECK(core::choice_count(ref("ch0.cj"), f.env) == 3);
+    char b[40], id[12];
+    core::choice_text(ref("ch0.cj"), f.env, 0, b, sizeof b);
+    CHECK(!std::strcmp(b, "board"));
+    core::choice_text(ref("ch0.cj"), f.env, 1, b, sizeof b);
+    CHECK(!std::strcmp(b, "internal"));
+    core::choice_text(ref("ch0.cj"), f.env, 2, b, sizeof b);
+    CHECK(!std::strcmp(b, "755449 23.4C"));
+    core::sensor_id(kB, id, sizeof id);
+    CHECK(!std::strcmp(id, "755449"));
+    Result r = core::set_text(ref("ch0.cj"), f.env, id);
+    CHECK(r.ok && r.cfg_changed && f.cfg.ch[0].cj_ref == kB);
+    CHECK(fmt_is(f.env, "ch0.cj", "755449"));
+    CHECK(core::set_text(ref("ch0.cj"), f.env, "internal").ok && f.cfg.ch[0].cj_ref == core::kCjInternal);
+    CHECK(core::set_text(ref("ch0.cj"), f.env, "bf00001175544928").ok && f.cfg.ch[0].cj_ref == kB);
+    r = core::set_text(ref("ch1.cj"), f.env, "a7000011755a0328");
+    CHECK(!r.ok && !std::strcmp(r.msg, "that is U7/U8"));
+    CHECK(f.cfg.ch[1].cj_ref == core::kCjBoard);
+    r = core::set_text(ref("cj.bottom"), f.env, id);
+    CHECK(!r.ok && !std::strcmp(r.msg, "TC0's probe"));
+    r = core::set_text(ref("cj.bottom"), f.env, "755a03");  // already U7
+    CHECK(!r.ok && !std::strcmp(r.msg, "that is U7"));
+    // U7/U8 lists: none, then sensors that are not probes and not the other one.
+    CHECK(core::choice_count(ref("cj.top"), f.env) == 2);
+    core::choice_text(ref("cj.top"), f.env, 0, b, sizeof b);
+    CHECK(!std::strcmp(b, "none"));
+    CHECK(core::choice_index(ref("cj.top"), f.env) == 1);
+    CHECK(core::set_text(ref("cj.top"), f.env, "none").ok && f.cfg.cj_top_rom == 0);
+    CHECK(fmt_is(f.env, "cj.top", "none"));
+}
+
+static void sensor_missing_still_shown() {
+    Fixture f;
+    const core::SensorSeen seen[] = {{kB, 23.4f}};
+    f.env.sensors = seen;
+    f.env.nsensors = 1;
+    f.cfg.ch[3].cj_ref = kC;
+    CHECK(fmt_is(f.env, "ch3.cj", "998877"));
+    const int i = core::choice_index(ref("ch3.cj"), f.env);
+    CHECK(i == 3 && core::choice_count(ref("ch3.cj"), f.env) == 4);
+    char b[40];
+    core::choice_text(ref("ch3.cj"), f.env, i, b, sizeof b);
+    CHECK(!std::strcmp(b, "998877 --"));
+    f.cfg.ch[3].cj_ref = core::kCjBoard;
+    CHECK(core::choice_count(ref("ch3.cj"), f.env) == 3);  // gone from the list once unused
+    f.cfg.ch[3].cj_ref = kC;
+    CHECK(core::set_choice(ref("ch3.cj"), f.env, i).ok && f.cfg.ch[3].cj_ref == kC);
+    f.cfg.cj_bottom_rom = kC;
+    f.cfg.ch[3].cj_ref = core::kCjBoard;
+    CHECK(fmt_is(f.env, "cj.bottom", "998877"));
+}
+
+static void refused_while_heating() {
+    Fixture f;
+    f.env.heating[2] = true;
+    for (const char* k : {"ch2.tc_type", "ch2.fitted", "ch2.cj"}) {
+        const Result r = core::set_text(ref(k), f.env, k[4] == 't' ? "J" : k[4] == 'f' ? "on" : "internal");
+        CHECK(!r.ok && !std::strcmp(r.msg, "stop TC2 first"));
+    }
+    CHECK(f.cfg.ch[2].tc_type == 3 && !f.cfg.ch[2].enabled && f.cfg.ch[2].cj_ref == core::kCjBoard);
+    CHECK(core::set_choice(ref("ch2.tc_type"), f.env, 0).msg[0] == 's');
+    CHECK(core::set_text(ref("ch2.setpoint"), f.env, "120").ok);
+    CHECK(core::set_text(ref("ch3.tc_type"), f.env, "J").ok);
+    f.env.heating[0] = true;
+    Result r = core::set_text(ref("cj.top"), f.env, "none");
+    CHECK(!r.ok && !std::strcmp(r.msg, "stop TC0, TC2 first"));
+    f.env.heating[2] = false;
+    f.cfg.ch[0].cj_ref = core::kCjInternal;
+    CHECK(core::set_text(ref("cj.top"), f.env, "none").ok);
+    f.env.heating[2] = true;
+    r = core::set_text(ref("cj.bottom"), f.env, "none");
+    CHECK(!r.ok && !std::strcmp(r.msg, "stop TC2 first"));
+}
+
+static void wifi_text() {
+    Fixture f;
+    std::strcpy(f.env.wifi_pass, "oldpass99");
+    Result r = core::set_text(ref("wifi.pass"), f.env, "short");
+    CHECK(!r.ok && !std::strcmp(f.env.wifi_pass, "oldpass99"));
+    r = core::set_text(ref("wifi.pass"), f.env, "12345678");
+    CHECK(r.ok && r.wifi_changed && !r.cfg_changed && r.reboot);
+    CHECK(!std::strcmp(f.env.wifi_pass, "12345678"));
+    CHECK(!core::set_text(ref("wifi.pass"), f.env,
+                          "0123456789012345678901234567890123456789012345678901234567890123").ok);
+    r = core::set_text(ref("wifi.on"), f.env, "off");
+    CHECK(r.ok && !f.env.wifi_on && r.reboot && r.wifi_changed);
+}
+
+static void url_decode_cases() {
+    char a[] = "a%26b+c%25";
+    core::url_decode(a);
+    CHECK(!std::strcmp(a, "a&b c%"));
+    char b[] = "%2";
+    core::url_decode(b);
+    CHECK(!std::strcmp(b, "%2"));
+    char c[] = "%zz%41";
+    core::url_decode(c);
+    CHECK(!std::strcmp(c, "%zzA"));
+}
+
+static void calibration() {
+    NEAR(core::calibrated_gain(1.0f, 2.0f, 2.2f), 1.1f, 1e-6);
+    CHECK(std::isnan(core::calibrated_gain(1.0f, 0.3f, 2.2f)));
+    CHECK(std::isnan(core::calibrated_gain(1.0f, 2.0f, 0.0f)));
+}
+
 int main() {
     std::printf("settings table\n");
     keys_round_trip();
@@ -166,6 +282,12 @@ int main() {
     parse_rejects_junk();
     toggles_and_choices();
     info_is_read_only();
+    sensor_choices();
+    sensor_missing_still_shown();
+    refused_while_heating();
+    wifi_text();
+    url_decode_cases();
+    calibration();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return EXIT_FAILURE;
