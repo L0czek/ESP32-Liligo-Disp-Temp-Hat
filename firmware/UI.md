@@ -162,7 +162,7 @@ All eight heaters heat **one object**, so the panel works like a stove knob. It 
 ```
 ▌HEATING▐            312W     state: OFF / HEATING / READY (±3 °C) / HOT (>50 °C, blinks)
 ─────────────────────
-       151 °C                 plate = average of the fitted probes
+       151 °C                 average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
 [██████████████░░░░]          progress towards the setpoint
      push:stop  hold:menu
