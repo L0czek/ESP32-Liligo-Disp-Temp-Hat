@@ -280,10 +280,23 @@ static int cmd_power(int argc, char** argv) {
     return 0;
 }
 
-static int cmd_ack(int, char**) {
-    for (int n = 0; n < kN; ++n) ack_alarm(n);
-    Guard g;
-    g_live.alarms_unacked = 0;
+// alarms: the unacknowledged list (newest first); ack [id]: one, or all.
+static int cmd_alarms(int, char**) {
+    Alarm a[core::AlarmList::kCap];
+    const int n = alarm_list(a, core::AlarmList::kCap);
+    if (!n) std::printf("no unacknowledged alarms\n");
+    for (int i = 0; i < n; ++i)
+        std::printf("%3u  %-21s %s  %s\n", static_cast<unsigned>(a[i].id), a[i].title, a[i].line1, a[i].line2);
+    return 0;
+}
+
+static int cmd_ack(int argc, char** argv) {
+    if (argc > 1) {
+        if (ack_alarm(static_cast<uint32_t>(std::strtoul(argv[1], nullptr, 10)))) return 0;
+        std::printf("no alarm %s (list them with 'alarms')\n", argv[1]);
+        return 1;
+    }
+    ack_all_alarms();
     return 0;
 }
 
@@ -320,7 +333,8 @@ void start_console() {
     reg("resume", "Release STOP", cmd_resume);
     reg("ow", "List 1-Wire DS18B20 sensors (id for 'set cj.top' / 'set chN.cj')", cmd_ow);
     reg("power", "Power budget and learned powers; power reset | power calibrate <meter A>", cmd_power);
-    reg("ack", "Acknowledge all alarms", cmd_ack);
+    reg("alarms", "Unacknowledged alarms, newest first, with their ids", cmd_alarms);
+    reg("ack", "Acknowledge alarms: ack [id]  (no id: all)", cmd_ack);
     esp_console_start_repl(repl);
 }
 

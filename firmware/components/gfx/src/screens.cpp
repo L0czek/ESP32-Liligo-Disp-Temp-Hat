@@ -134,7 +134,7 @@ void draw_channel(Framebuffer& fb, const SystemView& s, const ChannelView& c, in
         fb.text(0, 56, buf);
     } else if (!editing) {
         // The link to the rest of this heater's settings (type, max, cold junction).
-        text_center(fb, 56, "hold:settings");
+        text_center(fb, 56, "CON:settings");
     }
     if (std::isnan(c.cj_c))
         std::snprintf(buf, sizeof buf, "P %3.0fW  CJ int", c.power_w);
@@ -221,7 +221,7 @@ void draw_plate(Framebuffer& fb, const PlateView& p) {
         fb.fill(5, 48, static_cast<int>(118 * f), 4);
     }
     // "hold" = keep the knob pressed (0.8 s): the settings menu.
-    text_center(fb, 56, p.heating ? "push:stop hold:menu" : "push:start hold:menu");
+    text_center(fb, 56, p.heating ? "push:stop  CON:menu" : "push:start CON:menu");
 }
 
 void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int field, bool editing) {
@@ -260,7 +260,7 @@ void draw_all(Framebuffer& fb, const SystemView& s, const GroupView& g, int fiel
     if (g.enabled == 0)
         fb.text(0, 56, "no channel enabled");
     else
-        fb.text(0, 56, "BACK:list hold:menu");
+        fb.text(0, 56, "BACK:list CON:menu");
 }
 
 void draw_stop(Framebuffer& fb) {

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "alarm_list.h"
 #include "menu.h"
 
 static int g_fail = 0;
@@ -28,7 +29,14 @@ struct FakeHost : gfx::MenuHost {
     bool reset = false;
     float calibrated = NAN;
     bool stop = false;
+    core::AlarmList alarms_;
     FakeHost() { env.cfg = &cfg; }
+    int alarms(core::AlarmEntry* out, int max) override {
+        int n = 0;
+        for (; n < alarms_.count() && n < max; ++n) out[n] = alarms_.at(n);
+        return n;
+    }
+    void ack_all_alarms() override { alarms_.ack_all(); }
     bool can_enter_service(char* msg, size_t n) override {
         if (stop) std::snprintf(msg, n, "resume from STOP first");
         return !stop;
@@ -260,6 +268,49 @@ static void menu_open_at_channel() {
     CHECK(ev(m, Ev::Back) == MenuExit::Closed);
 }
 
+// Unacknowledged alarms: an "Alarms" line first on the top level; each one can be shown
+// again (the app draws its popup), or all acknowledged.
+static void menu_alarms() {
+    FakeHost h;
+    Menu m(h);
+    m.open();
+    CHECK(ev(m, Ev::Push) == MenuExit::None);  // no alarms: line 0 is Channels
+    ev(m, Ev::Back);
+    ev(m, Ev::Back);
+    const uint32_t a = h.alarms_.post(2, "ALARM  TC2", "Thermocouple OPEN", "Heater K3 is OFF");
+    h.alarms_.post(-1, "POWER", "OVERLOAD", "");
+    m.open();
+    ev(m, Ev::Push);           // Alarms
+    ev(m, Ev::Rotate, 1);      // the older one
+    CHECK(ev(m, Ev::Push) == MenuExit::Alarm && m.alarm_id() == a);
+    CHECK(m.active());         // the popup goes over the menu
+    ev(m, Ev::Rotate, 5);      // past the end: "Ack all"
+    ev(m, Ev::Push);
+    CHECK(h.alarms_.count() == 0);
+    // Back on the top level, which no longer has the Alarms line.
+    CHECK(ev(m, Ev::Push) == MenuExit::None);  // Channels
+    CHECK(ev(m, Ev::Back) == MenuExit::None);
+    CHECK(ev(m, Ev::Back) == MenuExit::Closed);
+}
+
+// BACK from a group returns to that group's line, with or without the Alarms line.
+static void menu_back_to_group_line_with_alarms() {
+    FakeHost h;
+    h.alarms_.post(-1, "POWER", "", "");
+    Menu m(h);
+    m.open();
+    ev(m, Ev::Rotate, 3);  // Alarms, Channels, Sensors, Power
+    ev(m, Ev::Push);
+    ev(m, Ev::Back);
+    ev(m, Ev::Push);       // Power again, not Safety
+    ev(m, Ev::Rotate, 4);  // Supply, ..., Surge (index 4) — any Power line will do
+    const float before = h.cfg.power.surge_factor;
+    ev(m, Ev::Push);
+    ev(m, Ev::Rotate, 1);
+    ev(m, Ev::Push);
+    CHECK(h.cfg.power.surge_factor != before);  // a Power line was edited
+}
+
 int main() {
     std::printf("menu\n");
     menu_navigates_to_channel_setting();
@@ -271,6 +322,8 @@ int main() {
     menu_text_confirm_empty_keeps();
     menu_open_at_channels();
     menu_open_at_channel();
+    menu_alarms();
+    menu_back_to_group_line_with_alarms();
     menu_actions_and_exit();
     menu_service_refused_during_stop();
     if (g_fail) {

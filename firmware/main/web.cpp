@@ -176,6 +176,16 @@ struct Out {
         va_end(ap);
         if (n > 0) len = std::min(cap - 1, len + static_cast<size_t>(n));
     }
+    void str(const char* s) {  // a JSON string, escaped
+        add("\"");
+        for (; *s; ++s) {
+            const unsigned char c = static_cast<unsigned char>(*s);
+            if (c == '"' || c == '\\') add("\\%c", c);
+            else if (c < 0x20) add("\\u%04x", c);
+            else add("%c", c);
+        }
+        add("\"");
+    }
     void num(const char* key, float v, int dec = 1) {
         if (std::isnan(v) || std::isinf(v))
             add("\"%s\":null,", key);
@@ -191,6 +201,8 @@ static const char* mode_str(Mode m) {
 static esp_err_t h_status(httpd_req_t* r) {
     static char buf[4096];
     Out o{buf, sizeof buf};
+    Alarm al[core::AlarmList::kCap];
+    const int nal = alarm_list(al, core::AlarmList::kCap);
     {
         Guard g;
         o.add("{");
@@ -225,6 +237,16 @@ static esp_err_t h_status(httpd_req_t* r) {
             else
                 o.add("null}");
             if (n < kN - 1) o.add(",");
+        }
+        o.add("],\"alarm_list\":[");  // newest first, the same list as the panel's
+        for (int i = 0; i < nal; ++i) {
+            o.add("%s{\"id\":%u,\"title\":", i ? "," : "", static_cast<unsigned>(al[i].id));
+            o.str(al[i].title);
+            o.add(",\"line1\":");
+            o.str(al[i].line1);
+            o.add(",\"line2\":");
+            o.str(al[i].line2);
+            o.add("}");
         }
         o.add("]}");
     }
@@ -359,9 +381,11 @@ static esp_err_t h_resume(httpd_req_t* r) {
 }
 
 static esp_err_t h_ack(httpd_req_t* r) {
-    for (int n = 0; n < kN; ++n) ack_alarm(n);
-    Guard g;
-    g_live.alarms_unacked = 0;
+    char q[32], id[12];
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK &&
+        httpd_query_key_value(q, "id", id, sizeof id) == ESP_OK)
+        return reply(r, ack_alarm(static_cast<uint32_t>(std::strtoul(id, nullptr, 10))));
+    ack_all_alarms();
     return reply(r, true);
 }
 

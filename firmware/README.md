@@ -415,7 +415,7 @@ Done:
   alarm popups, STOP (BACK held 2 s), dimming after 60 s, sleep after 10 min.
 - Serial console: `status`, `settings [prefix]`, `get <key>`, `set <key> <value>`,
   `ch <n> auto|man|stop`, `all set|auto|stop`, `ow`, `relay <k> pulse`, `power`
-  (`power reset`, `power calibrate <meter A>`), `wifi`, `stop`, `resume`, `ack`, `i2cscan`.
+  (`power reset`, `power calibrate <meter A>`), `wifi`, `stop`, `resume`, `alarms`, `ack [id]`, `i2cscan`.
 
 Not done yet (next steps):
 

@@ -19,6 +19,7 @@ set(GFX_SRC
     ${FW}/components/gfx/src/screens.cpp
     ${FW}/components/gfx/src/menu.cpp
     ${FW}/components/core/src/setting_table.cpp
+    ${FW}/components/core/src/alarm_list.cpp
     ${FW}/components/core/src/power_manager.cpp
     ${FW}/components/core/src/thermo.cpp)
 set(GFX_INC
@@ -40,3 +41,6 @@ add_executable(test_settings
 target_include_directories(test_settings PRIVATE
     ${FW}/components/core/include
     ${FW}/components/board/include)
+
+add_executable(test_alarms test_alarms.cpp ${FW}/components/core/src/alarm_list.cpp)
+target_include_directories(test_alarms PRIVATE ${FW}/components/core/include)

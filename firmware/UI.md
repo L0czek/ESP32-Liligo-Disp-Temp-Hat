@@ -38,7 +38,7 @@ The input layer turns raw signals into events. Screens only ever see events.
 |---|---|
 | Rotate | Move cursor, or change the value being edited |
 | Push | Select / start editing / accept the edited value |
-| CONFIRM | Accept, acknowledge an alarm, "yes" in a dialog |
+| CONFIRM | On a screen: **settings**, like Push held. In a dialog: accept, "yes", acknowledge an alarm |
 | BACK | Cancel the edit, go up one level, "no" in a dialog |
 | **BACK held 2 s** | **STOP: all heaters off, from any screen.** Never needs confirmation. |
 | Push held | **Settings, everywhere**: the menu opens at what you are looking at (5) |
@@ -85,8 +85,8 @@ still shown when room allows).
 
 - Rotate: move the highlight over the 8 tiles.
 - Push: open **Channel** screen for the highlighted channel.
-- CONFIRM or BACK: back to **All heaters**, the main screen (one setpoint for the whole object).
-- Push held: the menu at **Channels**, on the highlighted heater.
+- BACK: back to **All heaters**, the main screen (one setpoint for the whole object).
+- CONFIRM or Push held: the menu at **Channels**, on the highlighted heater.
 - Tiles with a fault blink (1 Hz) until acknowledged.
 
 ### 2. Channel
@@ -112,8 +112,8 @@ line reads `waiting: 2nd in queue`.
   Setpoint changes take effect only on store, never while turning.
 - Mode change to `AUTO` or `MAN` asks "Heat TC0 (K1)? CON = yes".
 - BACK: Home.
-- Push held: this heater's settings page (Fitted, Type, Max temp, Cold junct., …: the
-  same page as in the menu). The bottom line says `hold:settings`.
+- CONFIRM or Push held: this heater's settings page (Fitted, Type, Max temp, Cold
+  junct., …: the same page as in the menu). The bottom line says `CON:settings`.
 
 ### 3. Alarm popup
 
@@ -131,7 +131,8 @@ Shown over any screen when a new alarm is raised (and at boot for latched alarms
 - Push or CONFIRM acknowledges: the alarm stops blinking. (A push within 0.6 s of the
   popup appearing is ignored: it was meant for the screen underneath.) The heater stays off until the cause is
   gone **and** the user switches the channel back on.
-- BACK hides the popup; the alarm stays unacknowledged (`!n` in the status bar).
+- BACK hides the popup; the alarm stays unacknowledged (`!n` in the status bar) and can be
+  shown again from **Alarms** at the top of the settings menu (5).
 - Wakes the display from sleep. Several alarms: one popup per alarm, newest first.
 - Power alarms: "OVERLOAD 512 W, K5 turned off" (budget exceeded, rule 7 of the power
   manager) and "Supply sagging 21.6 V" (supply current-limiting).
@@ -162,15 +163,15 @@ All eight heaters heat **one plate**, so the panel works like a stove knob. It s
        151 °C                 plate = average of the fitted probes
      SET 180 °C               inverted while being turned (not stored yet)
 [██████████████░░░░]          progress towards the setpoint
-     push:stop hold:menu
+     push:stop  CON:menu
 ```
 
 - **Turn**: setpoint for every heater, 1 °C per detent, 10 °C when turned fast. It is
   stored 1.5 s after you stop turning (each channel clamped to its own max).
-- **Push** (or CONFIRM): start / stop heating. Nothing to confirm; push again stops.
+- **Push**: start / stop heating. Nothing to confirm; push again stops.
 - **BACK**: per-heater list (Home); BACK there returns.
-- **Hold push** (keep the knob pressed, 0.8 s): the settings menu (5); the footer says
-  so. Wi-Fi mode, address and passwords are under Network.
+- **CONFIRM**, or **hold push** (keep the knob pressed, 0.8 s): the settings menu (5); the
+  footer says so. Wi-Fi mode, address and passwords are under Network.
 - `HOT` warns that the plate is above 50 °C even when switched off.
 - Each heater still regulates on its own thermocouple, so cold spots get more heat; the
   power manager still starts them one at a time.
@@ -212,16 +213,23 @@ screen always means settings, never something that switches heaters off.
 
 Every setting the firmware has, built from the settings table (`core/setting_table.h`):
 the web page's Settings tab and the console (`settings`, `get`, `set`) show the same
-settings with the same names, ranges and rules. **Open:** hold push, on any screen. It
+settings with the same names, ranges and rules. **Open:** CONFIRM or hold push, on any screen. It
 opens at what you are looking at: the top from the hotplate or the STOP screen (all heaters
 are off then: the safest time to change settings), Channels on the highlighted heater from
 the heater list, that heater's page from a heater's screen. BACK at the level it opened at
 closes it, back on the screen you came from. Screens are for running (setpoint, start /
 stop, mode); the menu is for what is set once.
 
+**Alarms.** While any alarm is unacknowledged, the first line of the top level is
+`Alarms (n)`: the same list as the web page's alarm banner and the console `alarms`,
+newest first (at most 8; the oldest drops out). Push on one shows its popup again (push or
+CONFIRM acknowledges, BACK hides); the last line, **Ack all**, acknowledges them all. The
+web page acknowledges one (Ack) or all, the console `ack [id]`.
+
 ```
 ▌SETTINGS            ▐    title row, inverted
-▌Channels           >▐    highlighted line inverted
+▌Alarms (2)         >▐    only while alarms are unacknowledged
+ Channels           >     highlighted line inverted
  Sensors            >     7 lines visible, scroll bar on the right edge when longer
  Power              >
  Safety             >

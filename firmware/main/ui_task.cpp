@@ -79,6 +79,8 @@ struct AppMenuHost : gfx::MenuHost {
     }
     void reset_learned() override { app::reset_learned(); }
     bool calibrate_current(float a, char* msg, size_t n) override { return app::calibrate_current(a, msg, n); }
+    int alarms(core::AlarmEntry* out, int max) override { return alarm_list(out, max); }
+    void ack_all_alarms() override { app::ack_all_alarms(); }
     // The STOP screen owns CONFIRM, which the service dialog needs.
     bool can_enter_service(char* msg, size_t n) override {
         Guard g;
@@ -149,7 +151,7 @@ static void handle(Ev ev, int detents) {
         // underneath (start, edit) must not acknowledge an alarm nobody has read yet.
         const bool push_ack = ev == Ev::Push && now_ms() - s_alarm_since >= 600;
         if (ev == Ev::Confirm || push_ack) {
-            ack_alarm(s_alarm.channel);
+            ack_alarm(s_alarm.id);
             s_alarm_shown = false;
         } else if (ev == Ev::Back) {
             s_alarm_shown = false;
@@ -159,7 +161,24 @@ static void handle(Ev ev, int detents) {
     // Settings menu on top of the screens (also over STOP: with every heater off it is the
     // safest time to change settings). BACK held 2 s is STOP before events get here.
     if (s_menu.active()) {
-        if (s_menu.event(ev, detents) == gfx::MenuExit::Service) s_screen = Screen::ServiceEnter;
+        switch (s_menu.event(ev, detents)) {
+            case gfx::MenuExit::Service:
+                s_screen = Screen::ServiceEnter;
+                break;
+            case gfx::MenuExit::Alarm: {  // show that alarm's popup again, over the menu
+                Alarm a[core::AlarmList::kCap];
+                const int n = alarm_list(a, core::AlarmList::kCap);
+                for (int i = 0; i < n; ++i)
+                    if (a[i].id == s_menu.alarm_id()) {
+                        s_alarm = a[i];
+                        s_alarm_shown = true;
+                        s_alarm_since = now_ms() - 600;  // asked for: push acknowledges at once
+                    }
+                break;
+            }
+            default:
+                break;
+        }
         return;
     }
     bool stopped;
@@ -191,12 +210,8 @@ static void handle(Ev ev, int detents) {
                 s_screen = Screen::Channel;
                 s_field = 0;
                 s_editing = false;
-            } else if (ev == Ev::Confirm) {
-                s_screen = Screen::All;  // one setpoint / mode for the whole object
-                s_field = 0;
-                s_editing = false;
-            } else if (ev == Ev::PushLong) {
-                s_menu.open_channels(s_sel);  // hold = settings everywhere; service is in the menu
+            } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
+                s_menu.open_channels(s_sel);  // CONFIRM / hold = settings everywhere
             } else if (ev == Ev::Back) {
                 s_screen = Screen::All;
                 s_field = 0;
@@ -217,7 +232,7 @@ static void handle(Ev ev, int detents) {
                 s_edit_sp = std::fmax(0.0f, std::fmin(s_edit_sp + detents * step, mx));
                 s_sp_pending = true;
                 s_sp_turn_ms = now_ms();
-            } else if (ev == Ev::Push || ev == Ev::Confirm) {
+            } else if (ev == Ev::Push) {
                 if (s_sp_pending) {  // pushing right after turning: take the new value now
                     set_all_setpoint(s_edit_sp);
                     s_sp_pending = false;
@@ -229,8 +244,8 @@ static void handle(Ev ev, int detents) {
                 }
             } else if (ev == Ev::Back) {
                 s_screen = Screen::Home;  // per-heater list
-            } else if (ev == Ev::PushLong) {
-                s_menu.open();  // settings (Wi-Fi name and password are under Network)
+            } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
+                s_menu.open();  // settings (also Alarms, when some are unacknowledged)
             }
             break;
         case Screen::ServiceEnter:
@@ -260,7 +275,7 @@ static void handle(Ev ev, int detents) {
                     s_field = ((s_field + detents) % fc + fc) % fc;
                 } else if (ev == Ev::Push) {
                     begin_edit();
-                } else if (ev == Ev::PushLong) {
+                } else if (ev == Ev::Confirm || ev == Ev::PushLong) {
                     s_menu.open_channel(s_sel);  // this heater's settings: type, max, cold junction
                 } else if (ev == Ev::Back) {
                     s_screen = Screen::Home;

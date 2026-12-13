@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "alarm_list.h"
 #include "menu.h"
 #include "screens.h"
 
@@ -36,6 +37,13 @@ struct DemoHost : MenuHost {
     void reset_learned() override {}
     bool calibrate_current(float, char*, size_t) override { return true; }
     bool can_enter_service(char*, size_t) override { return true; }
+    core::AlarmList alarms_;
+    int alarms(core::AlarmEntry* out, int max) override {
+        int n = 0;
+        for (; n < alarms_.count() && n < max; ++n) out[n] = alarms_.at(n);
+        return n;
+    }
+    void ack_all_alarms() override { alarms_.ack_all(); }
 };
 }  // namespace
 

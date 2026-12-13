@@ -73,40 +73,44 @@ void settings_save() {
 }
 
 // ------------------------------------------------------------------ alarms
-static constexpr int kAlarmQ = 8;
-static Alarm s_alarms[kAlarmQ];
-static int s_head = 0, s_count = 0;
+static core::AlarmList s_alarms;
+
+// Callers hold the lock. The per-channel flags and the count follow the list.
+static void alarms_changed() {
+    for (int n = 0; n < kN; ++n) g_live.ch[n].alarm_unacked = s_alarms.channel_unacked(n);
+    g_live.alarms_unacked = s_alarms.count();
+}
 
 void post_alarm(int channel, const char* title, const char* line1, const char* line2) {
-    Alarm a = {};
-    std::snprintf(a.title, sizeof a.title, "%s", title);
-    std::snprintf(a.line1, sizeof a.line1, "%s", line1 ? line1 : "");
-    std::snprintf(a.line2, sizeof a.line2, "%s", line2 ? line2 : "");
-    a.channel = channel;
-    ESP_LOGW("ALARM", "%s | %s | %s", a.title, a.line1, a.line2);
+    ESP_LOGW("ALARM", "%s | %s | %s", title, line1 ? line1 : "", line2 ? line2 : "");
     Guard g;
-    s_alarms[(s_head + s_count) % kAlarmQ] = a;
-    if (s_count < kAlarmQ)
-        ++s_count;
-    else
-        s_head = (s_head + 1) % kAlarmQ;
-    if (channel >= 0 && channel < kN) g_live.ch[channel].alarm_unacked = true;
-    ++g_live.alarms_unacked;
+    s_alarms.post(channel, title, line1, line2);
+    alarms_changed();
 }
 
 bool next_alarm(Alarm* a) {
     Guard g;
-    if (s_count == 0) return false;
-    *a = s_alarms[s_head];
-    s_head = (s_head + 1) % kAlarmQ;
-    --s_count;
-    return true;
+    return s_alarms.next_unshown(a);
 }
 
-void ack_alarm(int n) {
+int alarm_list(Alarm* out, int max) {
     Guard g;
-    if (n >= 0 && n < kN && g_live.ch[n].alarm_unacked) g_live.ch[n].alarm_unacked = false;
-    if (g_live.alarms_unacked > 0) --g_live.alarms_unacked;
+    const int n = s_alarms.count() < max ? s_alarms.count() : max;
+    for (int i = 0; i < n; ++i) out[i] = s_alarms.at(i);
+    return n;
+}
+
+bool ack_alarm(uint32_t id) {
+    Guard g;
+    const bool ok = s_alarms.ack(id);
+    alarms_changed();
+    return ok;
+}
+
+void ack_all_alarms() {
+    Guard g;
+    s_alarms.ack_all();
+    alarms_changed();
 }
 
 // ------------------------------------------------------------------ commands

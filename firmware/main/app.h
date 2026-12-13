@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "alarm_list.h"
 #include "board.h"
 #include "hw.h"
 #include "power_manager.h"
@@ -109,20 +110,19 @@ void settings_load();
 void settings_save();  // takes the lock itself
 
 // alarms (alarms.cpp): messages for the panel and the console log
-struct Alarm {
-    char title[22];
-    char line1[22];
-    char line2[22];
-    int channel;  // -1 = global
-};
+// Unacknowledged alarms (core::AlarmList): the panel popup and Alarms menu, the web page
+// and the console show the same list. g_live.alarms_unacked is its length.
+using Alarm = core::AlarmEntry;
 void post_alarm(int channel, const char* title, const char* line1, const char* line2);
-bool next_alarm(Alarm* a);  // UI: pop the oldest pending popup
+bool next_alarm(Alarm* a);         // UI: the oldest alarm whose popup has not been shown
+int alarm_list(Alarm* out, int max);  // newest first
+bool ack_alarm(uint32_t id);
+void ack_all_alarms();
 
 // commands (callable from UI and console; take the lock themselves)
 void request_stop();
 void request_resume();
 bool set_mode(int n, Mode m);  // false if refused (disabled channel, stopped)
-void ack_alarm(int n);
 void enter_service();             // all channels to OFF, automatic control suspended
 void exit_service();              // all hand-switched heaters off, back to normal
 bool service_toggle(int n);

@@ -25,6 +25,10 @@
   .banner.stop { background:var(--warn); color:#fff; }
   .banner.info { background:#fff3bf; color:#5c4400; }
   .banner button { margin-left:auto; }
+  .banner.alarms { flex-direction:column; gap:6px; }
+  .alhead, .alrow { display:flex; gap:10px; align-items:center; }
+  .alrow { font-weight:400; border-top:1px solid #e8d48a; padding-top:6px; }
+  .alrow b { min-width:8em; }
   .all { display:grid; grid-template-columns: 1fr auto; gap:8px 16px; align-items:center; }
   .big { font-size:44px; font-weight:600; font-variant-numeric:tabular-nums; }
   .mute { color:var(--mute); }
@@ -85,8 +89,10 @@
   <div id="stopban" class="banner stop">All heaters OFF (STOP)
     <button onclick="if(confirm('Resume heating?')) post('/api/resume')">Resume</button></div>
   <div id="svcban" class="banner info">Service mode is active on the front panel. Web control is paused.</div>
-  <div id="alarmban" class="banner info"><span id="alarmtxt"></span>
-    <button onclick="post('/api/ack')">Acknowledge</button></div>
+  <div id="alarmban" class="banner info alarms">
+    <div class="alhead"><span id="alarmtxt"></span>
+      <button onclick="post('/api/ack')">Ack all</button></div>
+    <div id="alarmlist"></div></div>
 
   <section class="card all">
     <div>
@@ -160,8 +166,27 @@ function render(s) {
   $('volts').textContent = fmt(s.bus_v, 1);
   $('stopban').classList.toggle('show', s.stop);
   $('svcban').classList.toggle('show', s.service);
-  $('alarmban').classList.toggle('show', s.alarms > 0);
-  $('alarmtxt').textContent = s.alarms + ' alarm(s) – details on the front panel';
+  // The same unacknowledged list as the panel's Alarms menu, newest first.
+  const al = s.alarm_list || [];
+  $('alarmban').classList.toggle('show', al.length > 0);
+  $('alarmtxt').textContent = al.length + (al.length === 1 ? ' unacknowledged alarm' : ' unacknowledged alarms');
+  const key = al.map(a => a.id).join(',');
+  if ($('alarmlist').dataset.key !== key) {  // rebuild only when the list changed
+    $('alarmlist').dataset.key = key;
+    $('alarmlist').replaceChildren(...al.map(a => {
+      const row = document.createElement('div');
+      row.className = 'alrow';
+      const t = document.createElement('b');
+      t.textContent = a.title;
+      const d = document.createElement('span');
+      d.textContent = [a.line1, a.line2].filter(x => x).join(' · ');
+      const b = document.createElement('button');
+      b.textContent = 'Ack';
+      b.onclick = () => post('/api/ack?id=' + a.id);
+      row.append(t, d, b);
+      return row;
+    }));
+  }
 
   const en = s.ch.filter(c => c.enabled);
   const t = en.filter(c => c.temp !== null).map(c => c.temp);
